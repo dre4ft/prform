@@ -1,0 +1,1246 @@
+"use strict";
+
+const API = "/macrotrack";
+const LIFT_API = "/lifttrack";
+
+/* ---------- helpers ---------- */
+
+const $ = (sel) => document.querySelector(sel);
+
+const pad = (n) => String(n).padStart(2, "0");
+function fmtDate(d) { return `${pad(d.getDate())}-${pad(d.getMonth() + 1)}-${d.getFullYear()}`; }
+function todayStr() { return fmtDate(new Date()); }
+function parseDate(s) { const [dd, mm, yyyy] = s.split("-").map(Number); return new Date(yyyy, mm - 1, dd); }
+function toInputDate(s) { const [dd, mm, yyyy] = s.split("-"); return `${yyyy}-${mm}-${dd}`; }
+function fromInputDate(v) { const [yyyy, mm, dd] = v.split("-"); return `${dd}-${mm}-${yyyy}`; }
+function parsePortion(p) {
+  const n = parseFloat(String(p).replace(/[^\d.,]/g, "").replace(",", "."));
+  return Number.isFinite(n) && n > 0 ? n / 100 : 1;
+}
+function round1(n) { return Math.round(n * 10) / 10; }
+
+const state = { date: todayStr(), liftDate: todayStr(), foods: [], meals: [], exercises: [], facilities: [] };
+
+const ICONS = {
+  trash: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
+  flame: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>',
+  plus: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+  download: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>',
+  pencil: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>',
+  dumbbell: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.4 14.4 9.6 9.6"/><path d="M18.657 21.485a2 2 0 1 1-2.829-2.828l-1.767 1.768a2 2 0 1 1-2.829-2.829l6.364-6.364a2 2 0 1 1 2.829 2.829l-1.768 1.767a2 2 0 1 1 2.828 2.829z"/><path d="m21.5 21.5-1.4-1.4"/><path d="M3.9 3.9 2.5 2.5"/><path d="M6.404 12.768a2 2 0 1 1-2.829-2.829l1.768-1.767a2 2 0 1 1-2.828-2.829l2.828-2.828a2 2 0 1 1 2.829 2.828l1.767-1.768a2 2 0 1 1 2.829 2.829z"/></svg>',
+};
+
+function h(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === "class") node.className = v;
+    else if (k === "html") node.innerHTML = v;
+    else if (k.startsWith("on") && typeof v === "function") node.addEventListener(k.slice(2).toLowerCase(), v);
+    else node.setAttribute(k, v === true ? "" : v);
+  }
+  for (const child of children.flat()) {
+    if (child === null || child === undefined) continue;
+    node.append(child.nodeType ? child : document.createTextNode(child));
+  }
+  return node;
+}
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function hsvg(tag, attrs = {}, ...children) {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === null || v === undefined || v === false) continue;
+    node.setAttribute(k, v === true ? "" : v);
+  }
+  for (const child of children.flat()) {
+    if (child === null || child === undefined) continue;
+    node.append(child.nodeType ? child : document.createTextNode(child));
+  }
+  return node;
+}
+
+async function rawApi(base, path, options = {}) {
+  const res = await fetch(base + path, {
+    headers: { "Content-Type": "application/json" },
+    ...options,
+  });
+  if (res.status === 204) return null;
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    const detail = data && data.detail;
+    const msg = Array.isArray(detail)
+      ? detail.map((d) => d.msg).join("; ")
+      : detail || `Request failed (${res.status})`;
+    throw new Error(msg);
+  }
+  return data;
+}
+
+const api = (path, options) => rawApi(API, path, options);
+const liftApi = (path, options) => rawApi(LIFT_API, path, options);
+
+function toast(msg, kind = "") {
+  const node = $("#toast");
+  node.textContent = msg;
+  node.className = "show" + (kind ? " " + kind : "");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => { node.className = ""; }, 4000);
+}
+
+async function run(btn, fn) {
+  if (btn.disabled) return;
+  btn.disabled = true;
+  try { await fn(); } catch (e) { toast(e.message, "error"); }
+  finally { btn.disabled = false; }
+}
+
+/* ---------- navigation ---------- */
+
+const featureSub = { macro: "today", lift: "workout" };
+const SUBVIEW_FEATURE = {
+  today: "macro", foods: "macro", meals: "macro", goals: "macro",
+  workout: "lift", exercises: "lift", facilities: "lift", prs: "lift",
+};
+const SUBVIEW_LOADERS = {
+  today: loadToday, foods: loadFoods, meals: loadMeals, goals: loadGoals,
+  workout: loadWorkout, exercises: loadExercises, facilities: loadFacilities,
+  prs: loadPRs,
+};
+
+function showView(name) {
+  for (const v of document.querySelectorAll(".view")) v.hidden = v.id !== "view-" + name;
+  for (const b of document.querySelectorAll(".nav-item")) {
+    if (b.dataset.view === name) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  }
+  $("#brand-feature").textContent = name === "macro" ? "MacroTrack" : name === "lift" ? "LiftTrack" : "Coach";
+  $("#main").focus({ preventScroll: true });
+  if (name === "macro") showSubview(featureSub.macro);
+  else if (name === "lift") showSubview(featureSub.lift);
+  else if (name === "coach") scrollChat();
+}
+
+function showSubview(sub) {
+  const feature = SUBVIEW_FEATURE[sub];
+  featureSub[feature] = sub;
+  for (const s of document.querySelectorAll(`#view-${feature} .subview`)) {
+    s.hidden = s.id !== "subview-" + sub;
+  }
+  for (const b of document.querySelectorAll(`#view-${feature} .subnav button[data-subview]`)) {
+    if (b.dataset.subview === sub) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  }
+  SUBVIEW_LOADERS[sub]();
+}
+
+for (const b of document.querySelectorAll(".nav-item")) {
+  b.addEventListener("click", () => showView(b.dataset.view));
+}
+for (const b of document.querySelectorAll(".subnav button[data-subview]")) {
+  b.addEventListener("click", () => showSubview(b.dataset.subview));
+}
+
+/* ---------- today ---------- */
+
+function setDate(dateStr) {
+  state.date = dateStr;
+  loadToday();
+}
+
+async function loadToday() {
+  $("#topbar-date").textContent = state.date;
+  $("#date-input").value = toInputDate(state.date);
+  $("#entry-hour").value ||= String(new Date().getHours());
+  try {
+    const [summary, entries, foods] = await Promise.all([
+      api(`/days/${state.date}/summary`),
+      api(`/days/${state.date}`),
+      api("/foods"),
+    ]);
+    state.foods = foods;
+    populateFoodSelect();
+    renderSummary(summary);
+    renderEntries(entries);
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+function renderSummary(s) {
+  const cards = [
+    { label: "Calories", unit: "kcal", consumed: s.consumed.kcal, goal: s.goal.kcal, hero: true, icon: ICONS.flame },
+    { label: "Protein", unit: "g", consumed: s.consumed.protein, goal: s.goal.protein, tone: "tone-protein" },
+    { label: "Carbs", unit: "g", consumed: s.consumed.carbs, goal: s.goal.carbs, tone: "tone-carbs" },
+    { label: "Fat", unit: "g", consumed: s.consumed.fat, goal: s.goal.fat, tone: "tone-fat" },
+  ];
+  $("#summary").replaceChildren(...cards.map((c) => {
+    const left = c.goal - c.consumed;
+    const over = c.consumed > c.goal;
+    const pct = c.goal > 0 ? Math.min(100, Math.round((c.consumed / c.goal) * 100)) : 0;
+    return h("div", { class: "macro-card " + (c.hero ? "hero" : c.tone) },
+      h("span", { class: "label", html: c.icon || "" }, c.label),
+      h("p", { class: "macro-num" }, String(c.consumed), h("small", {}, " / " + c.goal)),
+      h("div", { class: "bar" }, h("div", { class: "bar-fill" + (over ? " over" : ""), style: `width:${pct}%` })),
+      h("p", { class: "remain" + (over ? " over" : "") },
+        over ? `over by ${-left} ${c.unit}` : `${left} ${c.unit} left`)
+    );
+  }));
+}
+
+function groupByHour(entries) {
+  const groups = new Map();
+  for (const e of entries) {
+    if (!groups.has(e.hour)) groups.set(e.hour, []);
+    groups.get(e.hour).push(e);
+  }
+  return [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true }));
+}
+
+function hourTotals(items) {
+  const t = { kcal: 0, fat: 0, protein: 0, carbs: 0 };
+  for (const e of items) {
+    t.kcal += e.food.kcal;
+    t.fat += e.food.fat;
+    t.protein += e.food.protein;
+    t.carbs += e.food.carbs;
+  }
+  return t;
+}
+
+function renderEntries(entries) {
+  $("#entries-empty").hidden = entries.length > 0;
+  $("#entries-list").replaceChildren(...groupByHour(entries).map(([hour, items]) => {
+    const t = hourTotals(items);
+    return h("li", { class: "hour-group" },
+      h("div", { class: "hour-head" },
+        h("span", { class: "hour-chip" }, hour.padStart(2, "0") + ":00"),
+        h("span", { class: "meta hour-totals" }, `${t.kcal} kcal · P ${t.protein} · C ${t.carbs} · F ${t.fat}`),
+        h("a", {
+          class: "btn-download",
+          href: `${API}/days/${state.date}/card?hour=${encodeURIComponent(hour)}`,
+          download: `prform-${state.date}-${hour.padStart(2, "0")}h.png`,
+          "aria-label": `Download share card for ${hour.padStart(2, "0")}:00`,
+        }, h("span", { html: ICONS.download }), "PNG")
+      ),
+      h("ul", { class: "entry-sub" }, ...items.map((e) =>
+        h("li", {},
+          h("div", { class: "main" },
+            h("strong", {}, e.food.name),
+            h("span", { class: "meta" },
+              `${e.portion_size} g · ${e.food.kcal} kcal · P ${e.food.protein} · C ${e.food.carbs} · F ${e.food.fat}`)),
+          h("button", {
+            class: "icon-btn destructive",
+            "aria-label": `Delete ${e.food.name} entry`,
+            onClick: () => deleteEntry(e.id),
+          }, h("span", { html: ICONS.trash }))
+        )
+      ))
+    );
+  }));
+}
+
+async function deleteEntry(id) {
+  if (!confirm("Remove this entry?")) return;
+  try {
+    await api(`/days/${state.date}/entries/${id}`, { method: "DELETE" });
+    toast("Entry removed");
+    await loadToday();
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+function populateFoodSelect() {
+  const select = $("#entry-food");
+  const prev = select.value;
+  select.replaceChildren(...state.foods
+    .slice().sort((a, b) => a.name.localeCompare(b.name))
+    .map((f) => h("option", { value: f.id }, `${f.name} (${f.kcal} kcal/100g)`)));
+  if (prev && state.foods.some((f) => f.id === prev)) select.value = prev;
+  const none = state.foods.length === 0;
+  $("#entry-submit").disabled = none;
+  $("#food-empty-note").hidden = !none;
+}
+
+$("#entry-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const body = {
+    food_id: $("#entry-food").value,
+    portion_size: $("#entry-portion").value,
+  };
+  const hour = $("#entry-hour").value;
+  run($("#entry-submit"), async () => {
+    await api(`/days/${state.date}/entries?hour=${hour}`, { method: "POST", body: JSON.stringify(body) });
+    toast("Food logged");
+    $("#entry-portion").value = 100;
+    await loadToday();
+  });
+});
+
+$("#quick-toggle").addEventListener("click", () => {
+  const form = $("#quick-form");
+  const show = form.hidden;
+  form.hidden = !show;
+  $("#quick-toggle").setAttribute("aria-expanded", String(show));
+});
+
+$("#quick-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const body = {
+    name: $("#qa-name").value,
+    kcal: Number($("#qa-kcal").value),
+    fat: Number($("#qa-fat").value),
+    protein: Number($("#qa-protein").value),
+    carbs: Number($("#qa-carbs").value),
+  };
+  const hour = String(new Date().getHours());
+  run($("#quick-submit"), async () => {
+    await api(`/days/${state.date}/quick-add?hour=${hour}`, { method: "POST", body: JSON.stringify(body) });
+    toast("Logged");
+    ev.target.reset();
+    $("#quick-form").hidden = true;
+    $("#quick-toggle").setAttribute("aria-expanded", "false");
+    await loadToday();
+  });
+});
+
+$("#prev-day").addEventListener("click", () => {
+  const d = parseDate(state.date); d.setDate(d.getDate() - 1);
+  setDate(fmtDate(d));
+});
+$("#next-day").addEventListener("click", () => {
+  const d = parseDate(state.date); d.setDate(d.getDate() + 1);
+  setDate(fmtDate(d));
+});
+$("#date-input").addEventListener("change", (ev) => {
+  if (ev.target.value) setDate(fromInputDate(ev.target.value));
+});
+
+/* ---------- foods ---------- */
+
+async function loadFoods() {
+  try {
+    const foods = await api("/foods");
+    state.foods = foods;
+    populateFoodSelect();
+    renderFoods("");
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+function renderFoods(query = "") {
+  const q = query.trim().toLowerCase();
+  const foods = state.foods.filter((f) =>
+    !q || f.name.toLowerCase().includes(q) || f.brand.toLowerCase().includes(q));
+  $("#foods-empty").hidden = foods.length > 0;
+  $("#foods-list").replaceChildren(...foods
+    .slice().sort((a, b) => a.name.localeCompare(b.name))
+    .map((f) => h("li", {},
+      h("div", { class: "main" },
+        h("strong", {}, f.name + (f.brand ? ` — ${f.brand}` : "")),
+        h("span", { class: "meta" }, `${f.kcal} kcal · P ${f.protein} · C ${f.carbs} · F ${f.fat} (per 100g)`)),
+      h("button", {
+        class: "icon-btn",
+        "aria-label": `Edit food ${f.name}`,
+        onClick: () => startEditFood(f.id),
+      }, h("span", { html: ICONS.pencil })),
+      h("button", {
+        class: "icon-btn destructive",
+        "aria-label": `Delete food ${f.name}`,
+        onClick: () => deleteFood(f.id, f.name),
+      }, h("span", { html: ICONS.trash }))
+    )));
+}
+
+async function deleteFood(id, name) {
+  if (!confirm(`Delete food "${name}"?`)) return;
+  try {
+    await api(`/foods/${id}`, { method: "DELETE" });
+    toast("Food deleted");
+    await loadFoods();
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+let editingFoodId = null;
+
+function startEditFood(id) {
+  const f = state.foods.find((x) => x.id === id);
+  if (!f) return;
+  editingFoodId = id;
+  $("#food-name").value = f.name;
+  $("#food-brand").value = f.brand;
+  $("#food-kcal").value = f.kcal;
+  $("#food-fat").value = f.fat;
+  $("#food-protein").value = f.protein;
+  $("#food-carbs").value = f.carbs;
+  $("#food-submit").textContent = "Save changes";
+  $("#food-cancel").hidden = false;
+  $("#food-form").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function resetFoodForm() {
+  editingFoodId = null;
+  $("#food-form").reset();
+  $("#food-submit").textContent = "Create food";
+  $("#food-cancel").hidden = true;
+}
+
+function showAddTab(name) {
+  for (const p of document.querySelectorAll(".addtab-panel")) {
+    p.hidden = p.id !== "addtab-" + name;
+  }
+  for (const b of document.querySelectorAll("[data-addtab]")) {
+    if (b.dataset.addtab === name) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  }
+}
+
+for (const b of document.querySelectorAll("[data-addtab]")) {
+  b.addEventListener("click", () => showAddTab(b.dataset.addtab));
+}
+
+
+$("#food-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const body = {
+    name: $("#food-name").value,
+    brand: $("#food-brand").value,
+    kcal: Number($("#food-kcal").value),
+    fat: Number($("#food-fat").value),
+    protein: Number($("#food-protein").value),
+    carbs: Number($("#food-carbs").value),
+  };
+  run($("#food-submit"), async () => {
+    if (editingFoodId) {
+      await api(`/foods/${editingFoodId}`, { method: "PUT", body: JSON.stringify(body) });
+      toast("Food updated");
+    } else {
+      await api("/foods", { method: "POST", body: JSON.stringify(body) });
+      toast("Food created");
+    }
+    resetFoodForm();
+    await loadFoods();
+  });
+});
+
+$("#food-cancel").addEventListener("click", resetFoodForm);
+
+$("#barcode-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const code = $("#food-barcode").value.trim();
+  if (!code) { toast("Enter a barcode", "error"); return; }
+  run($("#barcode-add"), async () => {
+    const food = await api("/foods/barcode", { method: "POST", body: JSON.stringify({ code }) });
+    toast(`Added "${food.name}" from barcode`);
+    $("#food-barcode").value = "";
+    await loadFoods();
+  });
+});
+
+function renderOffResults(items) {
+  const list = $("#off-results");
+  $("#off-results-empty").hidden = items.length > 0;
+  list.replaceChildren(...items.map((p) =>
+    h("li", {},
+      h("div", { class: "main" },
+        h("strong", {}, p.name + (p.brand ? ` — ${p.brand}` : "")),
+        h("span", { class: "meta" }, `${p.kcal} kcal · P ${p.protein} · C ${p.carbs} · F ${p.fat} (per 100g)`)),
+      h("button", {
+        class: "btn-download",
+        "aria-label": `Add ${p.name} to the database`,
+        onClick: () => addOffProduct(p),
+      }, h("span", { html: ICONS.plus }), "Add")
+    )
+  ));
+}
+
+async function addOffProduct(p) {
+  try {
+    const food = await api("/foods/barcode", { method: "POST", body: JSON.stringify({ code: p.code }) });
+    toast(`Added "${food.name}"`);
+    await loadFoods();
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+$("#off-search-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const query = $("#off-search-input").value.trim();
+  if (!query) return;
+  run($("#off-search-btn"), async () => {
+    const results = await api(`/foods/search-products?query=${encodeURIComponent(query)}`);
+    renderOffResults(results);
+  });
+});
+
+$("#barcode-photo").addEventListener("click", () => $("#barcode-image").click());
+
+$("#barcode-image").addEventListener("change", async (ev) => {
+  const file = ev.target.files[0];
+  ev.target.value = "";
+  if (!file) return;
+  const body = new FormData();
+  body.append("image", file);
+  try {
+    const res = await fetch(API + "/foods/barcode/image", { method: "POST", body: body });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) throw new Error((data && data.detail) || `Failed (${res.status})`);
+    toast(`Added "${data.name}" from photo`);
+    await loadFoods();
+  } catch (e) {
+    toast(e.message, "error");
+  }
+});
+
+/* ---------- meals ---------- */
+
+function mealRow(foodId, portion) {
+  const row = h("div", { class: "meal-row" },
+    h("select", { class: "meal-food", "aria-label": "Food" },
+      ...state.foods.slice().sort((a, b) => a.name.localeCompare(b.name))
+        .map((f) => h("option", { value: f.id }, `${f.name} (${f.kcal} kcal/100g)`))),
+    h("input", { class: "meal-portion", type: "number", inputmode: "numeric", min: "1", value: portion || "100", "aria-label": "Portion in grams", required: true }),
+    h("button", {
+      type: "button",
+      class: "icon-btn destructive",
+      "aria-label": "Remove this food from the meal",
+      onClick: () => row.remove(),
+    }, h("span", { html: ICONS.trash }))
+  );
+  if (foodId) row.querySelector(".meal-food").value = foodId;
+  return row;
+}
+
+async function loadMeals() {
+  try {
+    const [meals, foods] = await Promise.all([api("/meals"), api("/foods")]);
+    state.foods = foods;
+    state.meals = meals;
+    if ($("#meal-rows").children.length === 0) $("#meal-rows").append(mealRow());
+    renderMeals(meals);
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+function mealTotals(meal) {
+  const t = { kcal: 0, fat: 0, protein: 0, carbs: 0 };
+  for (const p of meal.foods) {
+    const m = parsePortion(p.portion_size);
+    t.kcal += Math.round(p.food.kcal * m);
+    t.fat += Math.round(p.food.fat * m);
+    t.protein += Math.round(p.food.protein * m);
+    t.carbs += Math.round(p.food.carbs * m);
+  }
+  return t;
+}
+
+function renderMeals(meals) {
+  $("#meals-empty").hidden = meals.length > 0;
+  $("#meals-list").replaceChildren(...meals.map((m) => {
+    const totals = mealTotals(m);
+    const content = m.foods.map((p) => `${p.food.name} ${p.portion_size} g`).join(" + ");
+    return h("li", {},
+      h("div", { class: "main" },
+        h("strong", {}, content),
+        h("span", { class: "meta" }, `P ${totals.protein} · C ${totals.carbs} · F ${totals.fat}`)),
+      h("span", { class: "meal-totals" }, `${totals.kcal} kcal`),
+      h("button", {
+        class: "btn btn-ghost",
+        onClick: () => logMeal(m.id),
+      }, "Log to " + state.date),
+      h("button", {
+        class: "icon-btn",
+        "aria-label": `Edit meal ${content}`,
+        onClick: () => startEditMeal(m.id),
+      }, h("span", { html: ICONS.pencil })),
+      h("button", {
+        class: "icon-btn destructive",
+        "aria-label": `Delete meal ${content}`,
+        onClick: () => deleteMeal(m.id, content),
+      }, h("span", { html: ICONS.trash }))
+    );
+  }));
+}
+
+async function logMeal(id) {
+  try {
+    await api(`/days/${state.date}/meals/${id}`, { method: "POST" });
+    toast(`Meal logged to ${state.date}`);
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+async function deleteMeal(id, content) {
+  if (!confirm(`Delete meal "${content}"?`)) return;
+  try {
+    await api(`/meals/${id}`, { method: "DELETE" });
+    toast("Meal deleted");
+    await loadMeals();
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+$("#meal-add-row").addEventListener("click", () => $("#meal-rows").append(mealRow()));
+
+let editingMealId = null;
+
+function startEditMeal(id) {
+  const m = state.meals.find((x) => x.id === id);
+  if (!m) return;
+  editingMealId = id;
+  $("#meal-rows").replaceChildren(...m.foods.map((p) => mealRow(p.food.id, p.portion_size)));
+  $("#meal-submit").textContent = "Save changes";
+  $("#meal-cancel").hidden = false;
+  $("#meal-form").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function resetMealForm() {
+  editingMealId = null;
+  $("#meal-rows").replaceChildren(mealRow());
+  $("#meal-submit").textContent = "Save meal";
+  $("#meal-cancel").hidden = true;
+}
+
+$("#meal-cancel").addEventListener("click", resetMealForm);
+
+$("#meal-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const foods = [...document.querySelectorAll("#meal-rows .meal-row")].map((row) => ({
+    food_id: row.querySelector(".meal-food").value,
+    portion_size: row.querySelector(".meal-portion").value,
+  }));
+  if (foods.length === 0) { toast("Add at least one food", "error"); return; }
+  run($("#meal-submit"), async () => {
+    if (editingMealId) {
+      await api(`/meals/${editingMealId}`, { method: "PUT", body: JSON.stringify({ foods }) });
+      toast("Meal updated");
+    } else {
+      await api("/meals", { method: "POST", body: JSON.stringify({ foods }) });
+      toast("Meal saved");
+    }
+    resetMealForm();
+    await loadMeals();
+  });
+});
+
+/* ---------- goals ---------- */
+
+async function loadGoals() {
+  try {
+    const g = await api("/goals");
+    $("#goal-kcal").value = g.kcal;
+    $("#goal-fat").value = g.fat;
+    $("#goal-protein").value = g.protein;
+    $("#goal-carbs").value = g.carbs;
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+$("#goals-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const body = {
+    kcal: Number($("#goal-kcal").value),
+    fat: Number($("#goal-fat").value),
+    protein: Number($("#goal-protein").value),
+    carbs: Number($("#goal-carbs").value),
+  };
+  run($("#goals-submit"), async () => {
+    await api("/goals", { method: "PUT", body: JSON.stringify(body) });
+    toast("Goals saved");
+  });
+});
+
+/* ---------- coach ---------- */
+
+const chatFiles = [];
+let chatBusy = false;
+
+function scrollChat() {
+  const list = $("#chat-messages");
+  list.scrollTop = list.scrollHeight;
+}
+
+function renderAnswer(text) {
+  return DOMPurify.sanitize(marked.parse(text));
+}
+
+function thumbnails(files) {
+  return h("span", { class: "attached" },
+    ...files.map((f) => h("img", { src: URL.createObjectURL(f), alt: f.name })));
+}
+
+function appendChat(role, text, opts = {}) {
+  const list = $("#chat-messages");
+  const bubble = h("div", { class: "chat-msg " + role });
+  if (opts.thinking) {
+    bubble.append(h("span", { class: "thinking" }, h("span"), h("span"), h("span")));
+  } else {
+    if (text) bubble.append(h("span", { html: renderAnswer(text) }));
+    if (opts.images && opts.images.length) bubble.append(thumbnails(opts.images));
+    if (opts.tools && opts.tools.length) {
+      bubble.append(h("span", { class: "tools" }, "tools: " + opts.tools.join(" → ")));
+    }
+  }
+  list.append(h("li", {}, bubble));
+  scrollChat();
+  return bubble;
+}
+
+function renderChatPreview() {
+  const box = $("#chat-preview");
+  box.replaceChildren(...chatFiles.map((file, i) => {
+    const item = h("div", { class: "preview-item" },
+      h("img", { src: URL.createObjectURL(file), alt: file.name }),
+      h("button", {
+        type: "button",
+        "aria-label": `Remove ${file.name}`,
+        onClick: () => { chatFiles.splice(i, 1); renderChatPreview(); },
+      }, "×")
+    );
+    return item;
+  }));
+}
+
+$("#chat-attach").addEventListener("click", () => $("#chat-images").click());
+
+$("#chat-images").addEventListener("change", (ev) => {
+  for (const file of ev.target.files) chatFiles.push(file);
+  ev.target.value = "";
+  renderChatPreview();
+});
+
+$("#chat-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const text = $("#chat-input").value.trim();
+  if (chatBusy || (!text && chatFiles.length === 0)) return;
+  const images = [...chatFiles];
+  chatFiles.length = 0;
+  renderChatPreview();
+  $("#chat-input").value = "";
+  appendChat("user", text || "(photos)", { images });
+  chatBusy = true;
+  $("#chat-send").disabled = true;
+  const thinking = appendChat("agent", "", { thinking: true });
+
+  const body = new FormData();
+  body.append("message", text || "Describe these photos.");
+  for (const file of images) body.append("images", file);
+
+  fetch("/agent/chat", { method: "POST", body: body })
+    .then(async (res) => {
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error((data && data.detail) || `Agent error (${res.status})`);
+      return data;
+    })
+    .then((data) => {
+      thinking.remove();
+      appendChat("agent", data.answer || "(no answer)", { tools: data.tool_calls });
+    })
+    .catch((e) => {
+      thinking.remove();
+      appendChat("error", "Error: " + e.message);
+    })
+    .finally(() => {
+      chatBusy = false;
+      $("#chat-send").disabled = false;
+    });
+});
+
+appendChat("agent", "Hi, I'm your PRFORM assistant. For now I manage your nutrition with MacroTrack — macros, foods, meals and goals — and I can analyze photos of your meals.");
+
+/* ---------- lift: workout ---------- */
+
+function setLiftDate(dateStr) {
+  state.liftDate = dateStr;
+  loadWorkout();
+}
+
+async function loadWorkout() {
+  $("#topbar-date").textContent = state.liftDate;
+  $("#lift-date-input").value = toInputDate(state.liftDate);
+  try {
+    const [summary, sets, exercises, facilities] = await Promise.all([
+      liftApi(`/workouts/${state.liftDate}/summary`),
+      liftApi(`/workouts/${state.liftDate}`),
+      liftApi("/exercises"),
+      liftApi("/facilities"),
+    ]);
+    state.exercises = exercises;
+    state.facilities = facilities;
+    populateSetFacilityFilter();
+    populateSetExerciseSelect();
+    renderLiftSummary(summary);
+    renderVolumeRing(summary);
+    renderSets(sets);
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+function filteredExercises() {
+  const group = $("#set-target-filter").value;
+  const facility = $("#set-facility-filter").value;
+  return state.exercises.filter((x) =>
+    (!group || x.target === group) && (!facility || x.facility_id === facility));
+}
+
+function populateSetFacilityFilter() {
+  const select = $("#set-facility-filter");
+  const prev = select.value;
+  select.replaceChildren(
+    h("option", { value: "" }, "All"),
+    ...state.facilities.slice().sort((a, b) => a.name.localeCompare(b.name))
+      .map((f) => h("option", { value: f.id }, f.name))
+  );
+  if (prev && state.facilities.some((f) => f.id === prev)) select.value = prev;
+}
+
+function populateSetExerciseSelect() {
+  const select = $("#set-exercise");
+  const prev = select.value;
+  const options = filteredExercises().sort((a, b) => a.name.localeCompare(b.name));
+  select.replaceChildren(...options.map((x) => h("option", { value: x.id }, x.name)));
+  if (prev && options.some((x) => x.id === prev)) select.value = prev;
+  const none = options.length === 0;
+  $("#set-submit").disabled = none;
+  $("#exercise-empty-note").hidden = !none;
+  $("#exercise-empty-note").textContent = state.exercises.length === 0
+    ? "No exercises yet — create one in the Exercises tab."
+    : "No exercises match the filters.";
+}
+
+$("#set-target-filter").addEventListener("change", populateSetExerciseSelect);
+$("#set-facility-filter").addEventListener("change", populateSetExerciseSelect);
+
+function renderLiftSummary(s) {
+  const cards = [
+    { label: "Volume", value: s.volume, unit: "kg", hero: true, icon: ICONS.dumbbell, sub: "total load" },
+    { label: "Sets", value: s.sets, unit: "", tone: "tone-protein", sub: "performed" },
+    { label: "Exercises", value: s.exercises.length, unit: "", tone: "tone-carbs", sub: "movements" },
+  ];
+  $("#lift-summary").replaceChildren(...cards.map((c) =>
+    h("div", { class: "macro-card " + (c.hero ? "hero" : c.tone) },
+      h("span", { class: "label", html: c.icon || "" }, c.label),
+      h("p", { class: "macro-num" }, String(c.value), h("small", {}, " " + c.unit)),
+      h("div", { class: "bar" }, h("div", { class: "bar-fill", style: "width:100%" })),
+      h("p", { class: "remain" }, c.sub)
+    )
+  ));
+}
+
+const TARGET_COLORS = {
+  chest: "#38BDF8",
+  lats: "#A3FF5F",
+  traps: "#FBBF24",
+  "front delt": "#F472B6",
+  "side delt": "#FB7185",
+  "rear delt": "#F97316",
+  biceps: "#22D3EE",
+  triceps: "#818CF8",
+  forearms: "#C084FC",
+  abs: "#FDE047",
+  quads: "#34D399",
+  hamstrings: "#A78BFA",
+  glutes: "#F9A8D4",
+  adductors: "#4ADE80",
+  calves: "#2DD4BF",
+  "full body": "#94A3B8",
+  other: "#64748B",
+};
+
+function targetColor(target) {
+  return TARGET_COLORS[target] || TARGET_COLORS.other;
+}
+
+function renderVolumeRing(summary) {
+  const box = $("#volume-ring");
+  const byTarget = {};
+  for (const e of summary.exercises) {
+    const target = e.target || "other";
+    byTarget[target] = round1((byTarget[target] || 0) + e.volume);
+  }
+  const entries = Object.entries(byTarget).sort((a, b) => b[1] - a[1]);
+  const total = round1(entries.reduce((acc, [, v]) => acc + v, 0));
+
+  if (total === 0) {
+    box.replaceChildren(h("p", { class: "empty" }, "No sets yet — the volume per muscle group will appear here."));
+    return;
+  }
+
+  const R = 74, C = 2 * Math.PI * R;
+  const circles = [];
+  let offset = 0;
+  for (const [target, vol] of entries) {
+    const frac = vol / total;
+    circles.push(hsvg("circle", {
+      cx: 90, cy: 90, r: R,
+      fill: "none",
+      stroke: targetColor(target),
+      "stroke-width": 26,
+      "stroke-dasharray": `${frac * C} ${C}`,
+      "stroke-dashoffset": String(-offset * C),
+      transform: "rotate(-90 90 90)",
+    }));
+    offset += frac;
+  }
+
+  const donut = hsvg("svg", {
+    class: "ring-donut",
+    viewBox: "0 0 180 180",
+    "aria-hidden": "true",
+  },
+    hsvg("circle", { cx: 90, cy: 90, r: R, fill: "none", stroke: "#232D38", "stroke-width": 26 }),
+    ...circles,
+    hsvg("text", {
+      x: 90, y: 84, "text-anchor": "middle",
+      class: "ring-center-num",
+    }, String(total)),
+    hsvg("text", {
+      x: 90, y: 106, "text-anchor": "middle",
+      class: "ring-center-label",
+    }, "kg volume")
+  );
+
+  const legend = h("ul", { class: "ring-legend" }, ...entries.map(([target, vol]) =>
+    h("li", {},
+      h("span", { class: "dot", style: `background:${targetColor(target)}` }),
+      h("span", { class: "ring-name" }, target),
+      h("span", { class: "vol" }, `${vol} kg · ${Math.round((vol / total) * 100)}%`)
+    )
+  ));
+
+  box.replaceChildren(donut, legend);
+}
+
+function renderSets(sets) {
+  $("#sets-empty").hidden = sets.length > 0;
+  const groups = [];
+  for (const s of sets) {
+    let g = groups.find((x) => x.exercise_id === s.exercise_id);
+    if (!g) { g = { exercise_id: s.exercise_id, sets: [] }; groups.push(g); }
+    g.sets.push(s);
+  }
+  $("#sets-list").replaceChildren(...groups.map((g) => {
+    const ex = state.exercises.find((x) => x.id === g.exercise_id);
+    const name = ex ? ex.name : g.exercise_id;
+    const target = ex && ex.target ? ex.target : "";
+    const volume = round1(g.sets.reduce((acc, s) => acc + s.weight * s.reps, 0));
+    return h("li", { class: "set-group" },
+      h("div", { class: "set-head" },
+        h("div", { class: "main" },
+          h("strong", {}, name + (target ? ` — ${target}` : "")),
+          h("span", { class: "meta" }, `${g.sets.length} sets · ${volume} kg volume`)),
+      ),
+      h("ul", { class: "entry-sub" }, ...g.sets.map((s) =>
+        h("li", {},
+          h("div", { class: "main set-line" },
+            h("span", { class: "set-weight" }, `${s.weight} kg × ${s.reps}`),
+            s.rir > 0 ? h("span", { class: "meta" }, `RIR ${s.rir}`) : null),
+          h("button", {
+            class: "icon-btn destructive",
+            "aria-label": `Delete set ${s.weight} kg x ${s.reps}`,
+            onClick: () => deleteSet(s.id),
+          }, h("span", { html: ICONS.trash }))
+        )
+      ))
+    );
+  }));
+}
+
+async function deleteSet(id) {
+  if (!confirm("Remove this set?")) return;
+  try {
+    await liftApi(`/workouts/${state.liftDate}/sets/${id}`, { method: "DELETE" });
+    toast("Set removed");
+    await loadWorkout();
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+$("#set-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const body = {
+    exercise_id: $("#set-exercise").value,
+    weight: Number($("#set-weight").value),
+    reps: Number($("#set-reps").value),
+    rir: parseInt($("#set-rir").value || "0", 10),
+  };
+  run($("#set-submit"), async () => {
+    await liftApi(`/workouts/${state.liftDate}/sets`, { method: "POST", body: JSON.stringify(body) });
+    toast("Set logged");
+    $("#set-reps").value = "";
+    $("#set-rir").value = "0";
+    await loadWorkout();
+  });
+});
+
+$("#lift-prev-day").addEventListener("click", () => {
+  const d = parseDate(state.liftDate); d.setDate(d.getDate() - 1);
+  setLiftDate(fmtDate(d));
+});
+$("#lift-next-day").addEventListener("click", () => {
+  const d = parseDate(state.liftDate); d.setDate(d.getDate() + 1);
+  setLiftDate(fmtDate(d));
+});
+$("#lift-date-input").addEventListener("change", (ev) => {
+  if (ev.target.value) setLiftDate(fromInputDate(ev.target.value));
+});
+
+/* ---------- lift: exercises ---------- */
+
+function facilityName(id) {
+  const f = state.facilities.find((x) => x.id === id);
+  return f ? f.name : "";
+}
+
+async function loadExercises() {
+  try {
+    const [exercises, facilities] = await Promise.all([liftApi("/exercises"), liftApi("/facilities")]);
+    state.exercises = exercises;
+    state.facilities = facilities;
+    populateSetExerciseSelect();
+    populateFacilitySelect();
+    renderExercises($("#ex-search").value);
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+function populateFacilitySelect() {
+  const select = $("#ex-facility");
+  const prev = select.value;
+  select.replaceChildren(
+    h("option", { value: "" }, "None"),
+    ...state.facilities.slice().sort((a, b) => a.name.localeCompare(b.name))
+      .map((f) => h("option", { value: f.id }, f.name))
+  );
+  if (prev && state.facilities.some((f) => f.id === prev)) select.value = prev;
+}
+
+function renderExercises(query) {
+  const q = query.trim().toLowerCase();
+  const items = state.exercises.filter((x) =>
+    !q || x.name.toLowerCase().includes(q) || x.target.toLowerCase().includes(q));
+  $("#exercises-empty").hidden = items.length > 0;
+  $("#exercises-list").replaceChildren(...items
+    .slice().sort((a, b) => a.name.localeCompare(b.name))
+    .map((x) => {
+      const details = [x.weight_type, x.bias !== "unknown" ? x.bias : "", facilityName(x.facility_id)]
+        .filter(Boolean).join(" · ");
+      return h("li", {},
+        h("div", { class: "main" },
+          h("strong", {}, x.name + (x.target ? ` — ${x.target}` : "")),
+          h("span", { class: "meta" }, details || "no details")),
+        h("button", {
+          class: "icon-btn",
+          "aria-label": `Edit exercise ${x.name}`,
+          onClick: () => startEditExercise(x.id),
+        }, h("span", { html: ICONS.pencil })),
+        h("button", {
+          class: "icon-btn destructive",
+          "aria-label": `Delete exercise ${x.name}`,
+          onClick: () => deleteExercise(x.id, x.name),
+        }, h("span", { html: ICONS.trash }))
+      );
+    }));
+}
+
+async function deleteExercise(id, name) {
+  if (!confirm(`Delete exercise "${name}"?`)) return;
+  try {
+    await liftApi(`/exercises/${id}`, { method: "DELETE" });
+    toast("Exercise deleted");
+    await loadExercises();
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+let editingExerciseId = null;
+
+function startEditExercise(id) {
+  const x = state.exercises.find((e) => e.id === id);
+  if (!x) return;
+  editingExerciseId = id;
+  $("#ex-name").value = x.name;
+  $("#ex-target").value = x.target;
+  $("#ex-facility").value = x.facility_id;
+  $("#ex-weight-type").value = x.weight_type;
+  $("#ex-bias").value = x.bias;
+  $("#ex-submit").textContent = "Save changes";
+  $("#ex-cancel").hidden = false;
+  $("#exercise-form").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function resetExerciseForm() {
+  editingExerciseId = null;
+  $("#exercise-form").reset();
+  $("#ex-submit").textContent = "Create exercise";
+  $("#ex-cancel").hidden = true;
+}
+
+$("#ex-cancel").addEventListener("click", resetExerciseForm);
+
+$("#ex-search").addEventListener("input", (ev) => renderExercises(ev.target.value));
+
+$("#exercise-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const body = {
+    name: $("#ex-name").value,
+    target: $("#ex-target").value,
+    facility_id: $("#ex-facility").value,
+    weight_type: $("#ex-weight-type").value,
+    bias: $("#ex-bias").value,
+  };
+  run($("#ex-submit"), async () => {
+    if (editingExerciseId) {
+      await liftApi(`/exercises/${editingExerciseId}`, { method: "PUT", body: JSON.stringify(body) });
+      toast("Exercise updated");
+    } else {
+      await liftApi("/exercises", { method: "POST", body: JSON.stringify(body) });
+      toast("Exercise created");
+    }
+    resetExerciseForm();
+    await loadExercises();
+  });
+});
+
+/* ---------- lift: facilities ---------- */
+
+async function loadFacilities() {
+  try {
+    const facilities = await liftApi("/facilities");
+    state.facilities = facilities;
+    populateFacilitySelect();
+    renderFacilities();
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+function renderFacilities() {
+  const facilities = state.facilities.slice().sort((a, b) => a.name.localeCompare(b.name));
+  $("#facilities-empty").hidden = facilities.length > 0;
+  $("#facilities-list").replaceChildren(...facilities.map((f) =>
+    h("li", {},
+      h("div", { class: "main" },
+        h("strong", {}, f.name + (f.isRegular ? " · regular" : "")),
+        h("span", { class: "meta" }, f.location || "no location")),
+      h("button", {
+        class: "icon-btn",
+        "aria-label": `Edit facility ${f.name}`,
+        onClick: () => startEditFacility(f.id),
+      }, h("span", { html: ICONS.pencil })),
+      h("button", {
+        class: "icon-btn destructive",
+        "aria-label": `Delete facility ${f.name}`,
+        onClick: () => deleteFacility(f.id, f.name),
+      }, h("span", { html: ICONS.trash }))
+    )
+  ));
+}
+
+async function deleteFacility(id, name) {
+  if (!confirm(`Delete facility "${name}"?`)) return;
+  try {
+    await liftApi(`/facilities/${id}`, { method: "DELETE" });
+    toast("Facility deleted");
+    await loadFacilities();
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+let editingFacilityId = null;
+
+function startEditFacility(id) {
+  const f = state.facilities.find((x) => x.id === id);
+  if (!f) return;
+  editingFacilityId = id;
+  $("#fac-name").value = f.name;
+  $("#fac-location").value = f.location;
+  $("#fac-regular").checked = f.isRegular;
+  $("#fac-submit").textContent = "Save changes";
+  $("#fac-cancel").hidden = false;
+  $("#facility-form").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function resetFacilityForm() {
+  editingFacilityId = null;
+  $("#facility-form").reset();
+  $("#fac-submit").textContent = "Create facility";
+  $("#fac-cancel").hidden = true;
+}
+
+$("#fac-cancel").addEventListener("click", resetFacilityForm);
+
+$("#facility-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const body = {
+    name: $("#fac-name").value,
+    location: $("#fac-location").value,
+    isRegular: $("#fac-regular").checked,
+  };
+  run($("#fac-submit"), async () => {
+    if (editingFacilityId) {
+      await liftApi(`/facilities/${editingFacilityId}`, { method: "PUT", body: JSON.stringify(body) });
+      toast("Facility updated");
+    } else {
+      await liftApi("/facilities", { method: "POST", body: JSON.stringify(body) });
+      toast("Facility created");
+    }
+    resetFacilityForm();
+    await loadFacilities();
+  });
+});
+
+/* ---------- lift: personal records ---------- */
+
+async function loadPRs() {
+  try {
+    const prs = await liftApi("/prs");
+    renderPRs(prs);
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+function prCell(record, kind) {
+  if (!record) return h("td", { class: "pr-cell" }, h("span", { class: "pr-num muted" }, "—"));
+  const main = kind === "volume" ? `${record.volume} kg` : `${record.weight} kg`;
+  const sub = kind === "volume"
+    ? `${record.weight} kg × ${record.reps} · ${record.date}`
+    : record.date;
+  return h("td", { class: "pr-cell" },
+    h("span", { class: "pr-num" }, main),
+    h("span", { class: "pr-date" }, sub)
+  );
+}
+
+function renderPRs(prs) {
+  $("#prs-empty").hidden = prs.length > 0;
+  $("#prs-body").replaceChildren(...prs.map((p) =>
+    h("tr", {},
+      h("td", { class: "pr-name" },
+        h("strong", {}, p.name),
+        p.target ? h("span", { class: "pr-date" }, p.target) : null),
+      prCell(p.pr_volume, "volume"),
+      prCell(p.pr_weight, "weight")
+    )
+  ));
+}
+
+/* ---------- init ---------- */
+
+showView("macro");

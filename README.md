@@ -1,0 +1,92 @@
+# PRFORM
+
+Personal fitness platform with two trackers and an AI coach:
+
+- **MacroTrack** — nutrition: foods database, meals, daily logging, macro goals
+- **LiftTrack** — strength training: facilities, exercises, daily workouts, PRs
+- **PRFORM Coach** — AI chat assistant that can read and update your nutrition and workout data via tools
+
+Single-process app: FastAPI backend + vanilla JS SPA (`static/`), with all data stored in local JSON files. No database required.
+
+## Stack
+
+- Python 3, FastAPI, Uvicorn
+- Plain HTML/CSS/JS frontend (no build step)
+- JSON files for persistence
+- Optional AI: LM Studio (local) or DeepSeek (API)
+- Open Food Facts for food search and barcode lookup
+
+## Setup
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env   # then edit (see below)
+```
+
+### AI configuration (`.env`)
+
+The Coach chat requires an AI backend. Choose one:
+
+| Variable | Purpose |
+| --- | --- |
+| `PRFORM_AI_PROVIDER` | `lmstudio` (local) or `deepseek` (external) |
+| `LMSTUDIO_BASE_URL` | LM Studio server URL, e.g. `http://localhost:1234/v1` |
+| `LMSTUDIO_MODEL` | Model name served by LM Studio |
+| `DEEPSEEK_API_KEY` | DeepSeek API key |
+| `DEEPSEEK_MODEL` | DeepSeek model name |
+
+With `lmstudio`, start LM Studio and load a model before launching the app.
+
+## Run
+
+```bash
+python prform.py
+```
+
+Serves the app on `http://<host>:8000` (host configured at the bottom of `prform.py`).
+Interactive API docs (Swagger UI) are available at `/docs`.
+
+## Project layout
+
+```
+prform.py                      # app entry point (FastAPI, static serving, agent endpoint)
+agent.py                       # Coach agent (tool-calling loop, system prompt)
+ai_service.py                  # AI provider abstraction (LM Studio / DeepSeek)
+macrotrack-api.py              # MacroTrack routes
+macrotrack-business_service.py # MacroTrack logic (foods, meals, days, goals, Open Food Facts)
+macrotrack-tools.py            # Coach tools for nutrition
+lifttrack-api.py               # LiftTrack routes
+lifttrack-business_service.py  # LiftTrack logic (facilities, exercises, workouts, PRs)
+lifttrack-tools.py             # Coach tools for training
+static/                        # frontend (index.html, app.js, styles.css)
+macrotrack/                    # nutrition data (foods.json, meals.json, daily_tracking/, goals.json)
+lifttrack/                     # training data (facilities.json, exercises.json, workouts/)
+```
+
+## Data storage
+
+| Data | Location |
+| --- | --- |
+| Foods | `macrotrack/foods.json` |
+| Meals | `macrotrack/meals.json` |
+| Daily food logs | `macrotrack/daily_tracking/DD-MM-YYYY.json` |
+| Macro goals | `macrotrack/goals.json` |
+| Facilities | `lifttrack/facilities.json` |
+| Exercises | `lifttrack/exercises.json` |
+| Workout sets | `lifttrack/workouts/DD-MM-YYYY.json` |
+
+Dates use the `DD-MM-YYYY` format everywhere (API and files).
+
+## API overview
+
+**MacroTrack** — `/foods` (CRUD), `/foods/barcode` (add by barcode number), `/foods/barcode/image` (add from barcode photo), `/foods/search-products` (Open Food Facts text search), `/meals` (CRUD), `/days/{date}` (entries, quick-add, add meal, summary), `/goals` (get/update macro targets)
+
+**LiftTrack** — `/facilities` and `/exercises` (CRUD), `/workouts/{date}` (sets, summary), `/prs` (personal records)
+
+**Coach** — `POST /agent/chat` with a message and optional images
+
+## Frontend
+
+The SPA (`static/`) has two main views (MacroTrack, LiftTrack) with sub-tabs, plus the Coach chat. In MacroTrack → Foods, a food can be added three ways: manually, via Open Food Facts text search, or via barcode (number or photo).

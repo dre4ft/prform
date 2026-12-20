@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0B0F14">
+  <title>PRFORM</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' fill='%230B0F14'/%3E%3Cpath d='M7 16V8h2.2l2.8 4.4L14.8 8H17v8h-2.1v-4.6L12.4 15h-0.8L9.1 11.4V16z' fill='%23A3FF5F'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/vendor/marked.min.js" defer></script>
+  <script src="/static/vendor/purify.min.js" defer></script>
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-block">
+        <h1 class="brand">PR<span>FORM</span></h1>
+        <p class="brand-feature" id="brand-feature">MacroTrack</p>
+      </div>
+      <p class="topbar-date" id="topbar-date" aria-live="polite"></p>
+    </div>
+  </header>
+
+  <nav class="nav" aria-label="Main navigation">
+    <button class="nav-item" data-view="macro" aria-current="page">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg>
+      <span>Macro</span>
+    </button>
+    <button class="nav-item" data-view="lift">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.4 14.4 9.6 9.6"/><path d="M18.657 21.485a2 2 0 1 1-2.829-2.828l-1.767 1.768a2 2 0 1 1-2.829-2.829l6.364-6.364a2 2 0 1 1 2.829 2.829l-1.768 1.767a2 2 0 1 1 2.828 2.829z"/><path d="m21.5 21.5-1.4-1.4"/><path d="M3.9 3.9 2.5 2.5"/><path d="M6.404 12.768a2 2 0 1 1-2.829-2.829l1.768-1.767a2 2 0 1 1-2.828-2.829l2.828-2.828a2 2 0 1 1 2.829 2.828l1.767-1.768a2 2 0 1 1 2.829 2.829z"/></svg>
+      <span>Lift</span>
+    </button>
+    <button class="nav-item" data-view="coach">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>
+      <span>Coach</span>
+    </button>
+  </nav>
+
+  <main id="main" class="content" tabindex="-1">
+
+    <!-- ============ MACRO ============ -->
+    <section id="view-macro" class="view" aria-label="MacroTrack">
+      <div class="subnav" role="tablist" aria-label="MacroTrack sections">
+        <button data-subview="today" aria-current="page">Today</button>
+        <button data-subview="foods">Foods</button>
+        <button data-subview="meals">Meals</button>
+        <button data-subview="goals">Goals</button>
+      </div>
+
+      <!-- Today -->
+      <section id="subview-today" class="subview" aria-labelledby="today-title">
+        <div class="view-head">
+          <h2 id="today-title">Today</h2>
+          <div class="date-nav">
+            <button id="prev-day" class="icon-btn" aria-label="Previous day">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+            </button>
+            <input type="date" id="date-input" aria-label="Select day">
+            <button id="next-day" class="icon-btn" aria-label="Next day">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div id="summary" class="summary-grid" aria-live="polite"></div>
+
+        <section class="card" aria-labelledby="add-title">
+          <h3 id="add-title">Log food</h3>
+          <form id="entry-form" class="form-row">
+            <div class="field grow">
+              <label for="entry-food">Food</label>
+              <select id="entry-food" required></select>
+              <p class="helper" id="food-empty-note" hidden>No foods yet — create one in the Foods tab.</p>
+            </div>
+            <div class="field field-sm">
+              <label for="entry-portion">Portion (g)</label>
+              <input id="entry-portion" type="number" inputmode="numeric" min="1" value="100" required>
+            </div>
+            <div class="field field-sm">
+              <label for="entry-hour">Hour</label>
+              <input id="entry-hour" type="number" inputmode="numeric" min="0" max="23" required>
+            </div>
+            <button type="submit" class="btn btn-primary" id="entry-submit">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+              Add
+            </button>
+          </form>
+
+          <button id="quick-toggle" class="btn btn-ghost quick-toggle" aria-expanded="false" aria-controls="quick-form">Quick add</button>
+          <form id="quick-form" hidden>
+            <div class="form-grid">
+              <div class="field span4">
+                <label for="qa-name">Name</label>
+                <input id="qa-name" required>
+              </div>
+              <div class="field">
+                <label for="qa-kcal">Kcal</label>
+                <input id="qa-kcal" type="number" inputmode="numeric" min="0" required>
+              </div>
+              <div class="field">
+                <label for="qa-fat">Fat (g)</label>
+                <input id="qa-fat" type="number" inputmode="numeric" min="0" required>
+              </div>
+              <div class="field">
+                <label for="qa-protein">Protein (g)</label>
+                <input id="qa-protein" type="number" inputmode="numeric" min="0" required>
+              </div>
+              <div class="field">
+                <label for="qa-carbs">Carbs (g)</label>
+                <input id="qa-carbs" type="number" inputmode="numeric" min="0" required>
+              </div>
+            </div>
+            <button type="submit" class="btn btn-primary" id="quick-submit">Log</button>
+          </form>
+        </section>
+
+        <section class="card" aria-labelledby="entries-title">
+          <h3 id="entries-title">Entries</h3>
+          <ul id="entries-list" class="list"></ul>
+          <p id="entries-empty" class="empty" hidden>Nothing logged yet — add your first food above.</p>
+        </section>
+      </section>
+
+      <!-- Foods -->
+      <section id="subview-foods" class="subview" hidden aria-labelledby="foods-title">
+        <h2 id="foods-title">Foods</h2>
+
+        <nav class="subnav" aria-label="Add a food">
+          <button type="button" data-addtab="manual" aria-current="page">Manual</button>
+          <button type="button" data-addtab="search">Search</button>
+          <button type="button" data-addtab="barcode">Barcode</button>
+        </nav>
+
+        <div id="addtab-manual" class="addtab-panel">
+        <form id="food-form" class="card form-grid">
+          <div class="field span2">
+            <label for="food-name">Name</label>
+            <input id="food-name" required>
+          </div>
+          <div class="field span2">
+            <label for="food-brand">Brand (optional)</label>
+            <input id="food-brand">
+          </div>
+          <div class="field">
+            <label for="food-kcal">Kcal / 100g</label>
+            <input id="food-kcal" type="number" inputmode="numeric" min="0" required>
+          </div>
+          <div class="field">
+            <label for="food-fat">Fat / 100g</label>
+            <input id="food-fat" type="number" inputmode="numeric" min="0" required>
+          </div>
+          <div class="field">
+            <label for="food-protein">Protein / 100g</label>
+            <input id="food-protein" type="number" inputmode="numeric" min="0" required>
+          </div>
+          <div class="field">
+            <label for="food-carbs">Carbs / 100g</label>
+            <input id="food-carbs" type="number" inputmode="numeric" min="0" required>
+          </div>
+          <div class="span4 form-actions">
+            <button type="submit" class="btn btn-primary" id="food-submit">Create food</button>
+            <button type="button" class="btn btn-ghost" id="food-cancel" hidden>Cancel</button>
+          </div>
+        </form>
+        </div>
+
+        <div id="addtab-search" class="addtab-panel" hidden>
+        <section class="card" aria-labelledby="off-search-title">
+          <h3 id="off-search-title">Search online (Open Food Facts)</h3>
+          <form id="off-search-form" class="barcode-row">
+            <div class="field grow">
+              <label for="off-search-input">Product name</label>
+              <input id="off-search-input" type="search" placeholder="e.g. protein bar, yogurt...">
+            </div>
+            <button type="submit" class="btn btn-ghost" id="off-search-btn">Search</button>
+          </form>
+          <ul id="off-results" class="list"></ul>
+          <p id="off-results-empty" class="empty" hidden>No results found.</p>
+        </section>
+        </div>
+
+        <div id="addtab-barcode" class="addtab-panel" hidden>
+        <section class="card" aria-labelledby="barcode-title">
+          <h3 id="barcode-title">Add from barcode (Open Food Facts)</h3>
+          <form id="barcode-form" class="barcode-row">
+            <div class="field grow">
+              <label for="food-barcode">Barcode number</label>
+              <input id="food-barcode" type="text" inputmode="numeric" placeholder="e.g. 3017620422003">
+            </div>
+            <input type="file" id="barcode-image" accept="image/*" hidden>
+            <button type="button" class="icon-btn" id="barcode-photo" aria-label="Upload a photo of the barcode">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
+            </button>
+            <button type="submit" class="btn btn-ghost" id="barcode-add">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5v14"/><path d="M8 5v14"/><path d="M13 5v14"/><path d="M18 5v14"/><path d="M3 5h18"/></svg>
+              Add via barcode
+            </button>
+          </form>
+        </section>
+        </div>
+
+        <section class="card" aria-labelledby="food-list-title">
+          <h3 id="food-list-title">Food database</h3>
+          <ul id="foods-list" class="list"></ul>
+          <p id="foods-empty" class="empty" hidden>No foods found.</p>
+        </section>
+      </section>
+
+      <!-- Meals -->
+      <section id="subview-meals" class="subview" hidden aria-labelledby="meals-title">
+        <h2 id="meals-title">Meals</h2>
+
+        <form id="meal-form" class="card">
+          <h3>New meal</h3>
+          <div id="meal-rows"></div>
+          <div class="meal-actions">
+            <button type="button" id="meal-add-row" class="btn btn-ghost">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+              Add food
+            </button>
+            <button type="submit" class="btn btn-primary" id="meal-submit">Save meal</button>
+            <button type="button" class="btn btn-ghost" id="meal-cancel" hidden>Cancel</button>
+          </div>
+        </form>
+
+        <ul id="meals-list" class="list card meals-list"></ul>
+        <p id="meals-empty" class="empty" hidden>No meals yet — build one above.</p>
+      </section>
+
+      <!-- Goals -->
+      <section id="subview-goals" class="subview" hidden aria-labelledby="goals-title">
+        <h2 id="goals-title">Daily goals</h2>
+        <form id="goals-form" class="card form-grid">
+          <div class="field">
+            <label for="goal-kcal">Kcal</label>
+            <input id="goal-kcal" type="number" inputmode="numeric" min="0" required>
+          </div>
+          <div class="field">
+            <label for="goal-fat">Fat (g)</label>
+            <input id="goal-fat" type="number" inputmode="numeric" min="0" required>
+          </div>
+          <div class="field">
+            <label for="goal-protein">Protein (g)</label>
+            <input id="goal-protein" type="number" inputmode="numeric" min="0" required>
+          </div>
+          <div class="field">
+            <label for="goal-carbs">Carbs (g)</label>
+            <input id="goal-carbs" type="number" inputmode="numeric" min="0" required>
+          </div>
+          <div class="span4">
+            <button type="submit" class="btn btn-primary" id="goals-submit">Save goals</button>
+          </div>
+        </form>
+      </section>
+    </section>
+
+    <!-- ============ LIFT ============ -->
+    <section id="view-lift" class="view" hidden aria-label="LiftTrack">
+      <div class="subnav" role="tablist" aria-label="LiftTrack sections">
+        <button data-subview="workout" aria-current="page">Workout</button>
+        <button data-subview="exercises">Exercises</button>
+        <button data-subview="facilities">Facilities</button>
+        <button data-subview="prs">PRs</button>
+      </div>
+
+      <!-- Workout -->
+      <section id="subview-workout" class="subview" aria-labelledby="workout-title">
+        <div class="view-head">
+          <h2 id="workout-title">Workout</h2>
+          <div class="date-nav">
+            <button id="lift-prev-day" class="icon-btn" aria-label="Previous day">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+            </button>
+            <input type="date" id="lift-date-input" aria-label="Select workout day">
+            <button id="lift-next-day" class="icon-btn" aria-label="Next day">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div id="lift-summary" class="summary-grid" aria-live="polite"></div>
+
+        <section class="card" aria-labelledby="ring-title">
+          <h3 id="ring-title">Volume by muscle group</h3>
+          <div id="volume-ring" class="ring-card"></div>
+        </section>
+
+        <section class="card" aria-labelledby="set-title">
+          <h3 id="set-title">Log set</h3>
+          <form id="set-form" class="form-row">
+            <div class="field field-sm">
+              <label for="set-target-filter">Muscle</label>
+              <select id="set-target-filter">
+                <option value="">All</option>
+                <option value="chest">Chest</option>
+                <option value="lats">Lats</option>
+                <option value="traps">Traps</option>
+                <option value="front delt">Front delt</option>
+                <option value="side delt">Side delt</option>
+                <option value="rear delt">Rear delt</option>
+                <option value="biceps">Biceps</option>
+                <option value="triceps">Triceps</option>
+                <option value="forearms">Forearms</option>
+                <option value="abs">Abs</option>
+                <option value="quads">Quads</option>
+                <option value="hamstrings">Hamstrings</option>
+                <option value="glutes">Glutes</option>
+                <option value="adductors">Adductors</option>
+                <option value="calves">Calves</option>
+                <option value="full body">Full body</option>
+              </select>
+            </div>
+            <div class="field field-sm">
+              <label for="set-facility-filter">Facility</label>
+              <select id="set-facility-filter">
+                <option value="">All</option>
+              </select>
+            </div>
+            <div class="field grow">
+              <label for="set-exercise">Exercise</label>
+              <select id="set-exercise" required></select>
+              <p class="helper" id="exercise-empty-note" hidden>No exercises yet — create one in the Exercises tab.</p>
+            </div>
+            <div class="field field-sm">
+              <label for="set-weight">Weight (kg)</label>
+              <input id="set-weight" type="number" inputmode="decimal" step="any" min="0" required>
+            </div>
+            <div class="field field-sm">
+              <label for="set-reps">Reps</label>
+              <input id="set-reps" type="number" inputmode="numeric" min="1" required>
+            </div>
+            <div class="field field-sm">
+              <label for="set-rir">RIR</label>
+              <input id="set-rir" type="number" inputmode="numeric" step="1" min="0" max="10" value="0">
+            </div>
+            <button type="submit" class="btn btn-primary" id="set-submit">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+              Add
+            </button>
+          </form>
+        </section>
+
+        <section class="card" aria-labelledby="sets-title">
+          <h3 id="sets-title">Sets</h3>
+          <ul id="sets-list" class="list"></ul>
+          <p id="sets-empty" class="empty" hidden>No sets logged yet — log your first set above.</p>
+        </section>
+      </section>
+
+      <!-- Exercises -->
+      <section id="subview-exercises" class="subview" hidden aria-labelledby="exercises-title">
+        <h2 id="exercises-title">Exercises</h2>
+
+        <form id="exercise-form" class="card form-grid">
+          <div class="field span2">
+            <label for="ex-name">Name</label>
+            <input id="ex-name" required>
+          </div>
+          <div class="field span2">
+            <label for="ex-target">Muscle group</label>
+            <select id="ex-target">
+              <option value="">Other</option>
+              <option value="chest">Chest</option>
+              <option value="lats">Lats</option>
+              <option value="traps">Traps</option>
+              <option value="front delt">Front delt</option>
+              <option value="side delt">Side delt</option>
+              <option value="rear delt">Rear delt</option>
+              <option value="biceps">Biceps</option>
+              <option value="triceps">Triceps</option>
+              <option value="forearms">Forearms</option>
+              <option value="abs">Abs</option>
+              <option value="quads">Quads</option>
+              <option value="hamstrings">Hamstrings</option>
+              <option value="glutes">Glutes</option>
+              <option value="adductors">Adductors</option>
+              <option value="calves">Calves</option>
+              <option value="full body">Full body</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="ex-facility">Facility</label>
+            <select id="ex-facility"></select>
+          </div>
+          <div class="field">
+            <label for="ex-weight-type">Weight type</label>
+            <select id="ex-weight-type">
+              <option value="plate">Plate</option>
+              <option value="stack">Stack</option>
+            </select>
+          </div>
+          <div class="field span2">
+            <label for="ex-bias">Bias</label>
+            <select id="ex-bias">
+              <option value="unknown">Unknown</option>
+              <option value="lengthen">Lengthen</option>
+              <option value="shorten">Shorten</option>
+              <option value="mid">Mid</option>
+            </select>
+          </div>
+          <div class="span4 form-actions">
+            <button type="submit" class="btn btn-primary" id="ex-submit">Create exercise</button>
+            <button type="button" class="btn btn-ghost" id="ex-cancel" hidden>Cancel</button>
+          </div>
+        </form>
+
+        <section class="card" aria-labelledby="ex-list-title">
+          <h3 id="ex-list-title">Exercise database</h3>
+          <div class="field">
+            <label for="ex-search">Search</label>
+            <input id="ex-search" type="search" placeholder="Search by name or muscle group">
+          </div>
+          <ul id="exercises-list" class="list"></ul>
+          <p id="exercises-empty" class="empty" hidden>No exercises found.</p>
+        </section>
+      </section>
+
+      <!-- Facilities -->
+      <section id="subview-facilities" class="subview" hidden aria-labelledby="facilities-title">
+        <h2 id="facilities-title">Facilities</h2>
+
+        <form id="facility-form" class="card form-grid">
+          <div class="field span2">
+            <label for="fac-name">Name</label>
+            <input id="fac-name" required>
+          </div>
+          <div class="field span2">
+            <label for="fac-location">Location (optional)</label>
+            <input id="fac-location">
+          </div>
+          <div class="field span2 checkbox-field">
+            <label for="fac-regular">
+              <input id="fac-regular" type="checkbox">
+              Regular gym
+            </label>
+          </div>
+          <div class="span4 form-actions">
+            <button type="submit" class="btn btn-primary" id="fac-submit">Create facility</button>
+            <button type="button" class="btn btn-ghost" id="fac-cancel" hidden>Cancel</button>
+          </div>
+        </form>
+
+        <ul id="facilities-list" class="list card"></ul>
+        <p id="facilities-empty" class="empty" hidden>No facilities yet.</p>
+      </section>
+
+      <!-- PRs -->
+      <section id="subview-prs" class="subview" hidden aria-labelledby="prs-title">
+        <h2 id="prs-title">Personal records</h2>
+        <section class="card" aria-labelledby="pr-table-title">
+          <h3 id="pr-table-title">PRs by exercise</h3>
+          <div class="table-wrap">
+            <table class="pr-table">
+              <thead>
+                <tr>
+                  <th scope="col">Exercise</th>
+                  <th scope="col">PR volume</th>
+                  <th scope="col">PR weight</th>
+                </tr>
+              </thead>
+              <tbody id="prs-body"></tbody>
+            </table>
+          </div>
+          <p id="prs-empty" class="empty" hidden>No sets logged yet — PRs appear once you log sets.</p>
+        </section>
+      </section>
+    </section>
+
+    <!-- ============ COACH ============ -->
+    <section id="view-coach" class="view view-coach" hidden aria-labelledby="coach-title">
+      <h2 id="coach-title">PRFORM Coach</h2>
+      <div class="chat">
+        <ul id="chat-messages" aria-live="polite"></ul>
+        <div id="chat-preview"></div>
+        <form id="chat-form" class="chat-form">
+          <input type="file" id="chat-images" accept="image/*" multiple hidden>
+          <button type="button" id="chat-attach" class="icon-btn" aria-label="Attach photos">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+          </button>
+          <input id="chat-input" type="text" placeholder="Ask your coach..." aria-label="Message to the coach">
+          <button type="submit" id="chat-send" class="btn btn-primary chat-send" aria-label="Send message">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+          </button>
+        </form>
+      </div>
+    </section>
+
+  </main>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
