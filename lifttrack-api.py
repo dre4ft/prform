@@ -2,6 +2,7 @@ import importlib.util
 import os
 from pydantic import BaseModel
 from fastapi import APIRouter, HTTPException, Path, Query
+from fastapi.responses import Response
 
 # the business service file name contains a dash, so it must be loaded via importlib
 _BS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lifttrack-business_service.py")
@@ -9,6 +10,12 @@ _bs_spec = importlib.util.spec_from_file_location("lifttrack_bs", _BS_PATH)
 bs = importlib.util.module_from_spec(_bs_spec)
 _bs_spec.loader.exec_module(bs)
 bs.init()
+
+# the card renderer file name contains a dash, so it must be loaded via importlib
+_CARD_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lifttrack-card.py")
+_card_spec = importlib.util.spec_from_file_location("lifttrack_card", _CARD_PATH)
+card_mod = importlib.util.module_from_spec(_card_spec)
+_card_spec.loader.exec_module(card_mod)
 
 ##################################
 #Request datastruct
@@ -121,6 +128,19 @@ def read_workout(date:str = Path(pattern=_DATE_PATTERN)):
 @router.get("/workouts/{date}/summary", response_model=bs.workout_summary)
 def workout_summary(date:str = Path(pattern=_DATE_PATTERN)):
     return bs.get_day_summary(date)
+
+@router.get("/workouts/{date}/card", include_in_schema=False)
+def workout_card(date:str = Path(pattern=_DATE_PATTERN)):
+    summary = bs.get_day_summary(date)
+    if summary.sets == 0:
+        raise HTTPException(status_code=404, detail=f"no sets logged for {date}")
+    png = card_mod.render_workout_card(date, summary.model_dump())
+    filename = f"prform-{date}-workout.png"
+    return Response(
+        content=png,
+        media_type="image/png",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 @router.get("/prs", response_model=list[bs.exercise_pr])
 def personal_records():

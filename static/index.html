@@ -90,34 +90,65 @@
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
               Add
             </button>
+            <button type="button" class="btn btn-ghost" id="entry-draft">Save to draft</button>
           </form>
 
           <button id="quick-toggle" class="btn btn-ghost quick-toggle" aria-expanded="false" aria-controls="quick-form">Quick add</button>
           <form id="quick-form" hidden>
+            <div class="barcode-row">
+              <div class="field grow">
+                <label for="qa-describe">Describe a food (AI)</label>
+                <input id="qa-describe" type="search" placeholder="e.g. bowl of rice with grilled chicken">
+              </div>
+              <button type="button" class="btn btn-ghost" id="qa-describe-btn">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v2M12 19v2M5.64 5.64l1.42 1.42M16.94 16.94l1.42 1.42M3 12h2M19 12h2M5.64 18.36l1.42-1.42M16.94 7.06l1.42-1.42"/><circle cx="12" cy="12" r="4"/></svg>
+                Describe
+              </button>
+            </div>
+            <div id="qa-proposal" class="ai-proposal" hidden></div>
             <div class="form-grid">
-              <div class="field span4">
+              <div class="field span2">
                 <label for="qa-name">Name</label>
                 <input id="qa-name" required>
               </div>
-              <div class="field">
-                <label for="qa-kcal">Kcal</label>
-                <input id="qa-kcal" type="number" inputmode="numeric" min="0" required>
+              <div class="field span2">
+                <label for="qa-portion">Portion (g)</label>
+                <input id="qa-portion" type="number" inputmode="decimal" step="any" min="0.1" value="100" required>
               </div>
               <div class="field">
-                <label for="qa-fat">Fat (g)</label>
-                <input id="qa-fat" type="number" inputmode="numeric" min="0" required>
+                <label for="qa-kcal">Kcal / 100g</label>
+                <input id="qa-kcal" type="number" inputmode="decimal" step="any" min="0" required>
               </div>
               <div class="field">
-                <label for="qa-protein">Protein (g)</label>
-                <input id="qa-protein" type="number" inputmode="numeric" min="0" required>
+                <label for="qa-fat">Fat / 100g</label>
+                <input id="qa-fat" type="number" inputmode="decimal" step="any" min="0" required>
               </div>
               <div class="field">
-                <label for="qa-carbs">Carbs (g)</label>
-                <input id="qa-carbs" type="number" inputmode="numeric" min="0" required>
+                <label for="qa-protein">Protein / 100g</label>
+                <input id="qa-protein" type="number" inputmode="decimal" step="any" min="0" required>
+              </div>
+              <div class="field">
+                <label for="qa-carbs">Carbs / 100g</label>
+                <input id="qa-carbs" type="number" inputmode="decimal" step="any" min="0" required>
               </div>
             </div>
-            <button type="submit" class="btn btn-primary" id="quick-submit">Log</button>
+            <div class="form-actions">
+              <button type="submit" class="btn btn-primary" id="quick-submit">Log</button>
+              <button type="button" class="btn btn-ghost" id="qa-draft">Save to draft</button>
+              <button type="button" class="btn btn-ghost" id="qa-draft-cancel" hidden>Cancel edit</button>
+            </div>
           </form>
+        </section>
+
+        <section class="card" aria-labelledby="draft-title">
+          <div class="hour-head">
+            <h3 id="draft-title">Draft</h3>
+            <button type="button" id="draft-commit" class="btn-download" disabled>Log draft</button>
+          </div>
+          <ul id="draft-list" class="list"></ul>
+          <p id="draft-empty" class="empty" hidden>Draft is empty — prepare foods here without logging them yet.</p>
+          <p id="draft-totals" class="draft-totals" hidden></p>
+          <p id="draft-remaining" class="draft-remaining" hidden></p>
         </section>
 
         <section class="card" aria-labelledby="entries-title">
@@ -135,6 +166,7 @@
           <button type="button" data-addtab="manual" aria-current="page">Manual</button>
           <button type="button" data-addtab="search">Search</button>
           <button type="button" data-addtab="barcode">Barcode</button>
+          <button type="button" data-addtab="describe">Describe</button>
         </nav>
 
         <div id="addtab-manual" class="addtab-panel">
@@ -149,19 +181,19 @@
           </div>
           <div class="field">
             <label for="food-kcal">Kcal / 100g</label>
-            <input id="food-kcal" type="number" inputmode="numeric" min="0" required>
+            <input id="food-kcal" type="number" inputmode="decimal" step="any" min="0" required>
           </div>
           <div class="field">
             <label for="food-fat">Fat / 100g</label>
-            <input id="food-fat" type="number" inputmode="numeric" min="0" required>
+            <input id="food-fat" type="number" inputmode="decimal" step="any" min="0" required>
           </div>
           <div class="field">
             <label for="food-protein">Protein / 100g</label>
-            <input id="food-protein" type="number" inputmode="numeric" min="0" required>
+            <input id="food-protein" type="number" inputmode="decimal" step="any" min="0" required>
           </div>
           <div class="field">
             <label for="food-carbs">Carbs / 100g</label>
-            <input id="food-carbs" type="number" inputmode="numeric" min="0" required>
+            <input id="food-carbs" type="number" inputmode="decimal" step="any" min="0" required>
           </div>
           <div class="span4 form-actions">
             <button type="submit" class="btn btn-primary" id="food-submit">Create food</button>
@@ -201,6 +233,52 @@
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5v14"/><path d="M8 5v14"/><path d="M13 5v14"/><path d="M18 5v14"/><path d="M3 5h18"/></svg>
               Add via barcode
             </button>
+          </form>
+        </section>
+        </div>
+
+        <div id="addtab-describe" class="addtab-panel" hidden>
+        <section class="card" aria-labelledby="describe-title">
+          <h3 id="describe-title">Describe a food (AI)</h3>
+          <form id="describe-form" class="barcode-row">
+            <div class="field grow">
+              <label for="fd-describe">Description</label>
+              <input id="fd-describe" type="search" placeholder="e.g. one slice of cheese pizza">
+            </div>
+            <button type="submit" class="btn btn-ghost" id="fd-describe-btn">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v2M12 19v2M5.64 5.64l1.42 1.42M16.94 16.94l1.42 1.42M3 12h2M19 12h2M5.64 18.36l1.42-1.42M16.94 7.06l1.42-1.42"/><circle cx="12" cy="12" r="4"/></svg>
+              Describe
+            </button>
+          </form>
+          <div id="fd-proposal" class="ai-proposal" hidden></div>
+          <form id="describe-result-form" class="form-grid" hidden>
+            <div class="field span2">
+              <label for="fd-name">Name</label>
+              <input id="fd-name" required>
+            </div>
+            <div class="field span2">
+              <label for="fd-brand">Brand (optional)</label>
+              <input id="fd-brand">
+            </div>
+            <div class="field">
+              <label for="fd-kcal">Kcal / 100g</label>
+              <input id="fd-kcal" type="number" inputmode="decimal" step="any" min="0" required>
+            </div>
+            <div class="field">
+              <label for="fd-fat">Fat / 100g</label>
+              <input id="fd-fat" type="number" inputmode="decimal" step="any" min="0" required>
+            </div>
+            <div class="field">
+              <label for="fd-protein">Protein / 100g</label>
+              <input id="fd-protein" type="number" inputmode="decimal" step="any" min="0" required>
+            </div>
+            <div class="field">
+              <label for="fd-carbs">Carbs / 100g</label>
+              <input id="fd-carbs" type="number" inputmode="decimal" step="any" min="0" required>
+            </div>
+            <div class="span4 form-actions">
+              <button type="submit" class="btn btn-primary" id="fd-submit">Create food</button>
+            </div>
           </form>
         </section>
         </div>
@@ -287,7 +365,13 @@
         <div id="lift-summary" class="summary-grid" aria-live="polite"></div>
 
         <section class="card" aria-labelledby="ring-title">
-          <h3 id="ring-title">Volume by muscle group</h3>
+          <div class="hour-head">
+            <h3 id="ring-title">Volume by muscle group</h3>
+            <a id="ring-download" class="btn-download" href="#" hidden>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+              PNG
+            </a>
+          </div>
           <div id="volume-ring" class="ring-card"></div>
         </section>
 

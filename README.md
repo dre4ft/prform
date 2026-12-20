@@ -73,6 +73,8 @@ lifttrack/                     # training data (facilities.json, exercises.json,
 | Meals | `macrotrack/meals.json` |
 | Daily food logs | `macrotrack/daily_tracking/DD-MM-YYYY.json` |
 | Macro goals | `macrotrack/goals.json` |
+| Food draft | `macrotrack/draft.json` |
+| Offline OFF database | `macrotrack/off_products.db` (built from the Open Food Facts CSV export, e.g. `en.openfoodfacts.org.products.csv` at the project root) |
 | Facilities | `lifttrack/facilities.json` |
 | Exercises | `lifttrack/exercises.json` |
 | Workout sets | `lifttrack/workouts/DD-MM-YYYY.json` |
@@ -81,9 +83,9 @@ Dates use the `DD-MM-YYYY` format everywhere (API and files).
 
 ## API overview
 
-**MacroTrack** — `/foods` (CRUD), `/foods/barcode` (add by barcode number), `/foods/barcode/image` (add from barcode photo), `/foods/search-products` (Open Food Facts text search), `/meals` (CRUD), `/days/{date}` (entries, quick-add, add meal, summary), `/goals` (get/update macro targets)
+**MacroTrack** — `/foods` (CRUD), `/foods/barcode` (add by barcode number), `/foods/barcode/image` (add from barcode photo), `/foods/search-products` (Open Food Facts text search, offline fallback), `/meals` (CRUD), `/days/{date}` (entries, quick-add, add meal, summary), `/goals` (get/update macro targets), `/describe` (AI nutrition estimation), `/draft` (draft foods: CRUD, summary, commit to a day)
 
-**LiftTrack** — `/facilities` and `/exercises` (CRUD), `/workouts/{date}` (sets, summary), `/prs` (personal records)
+**LiftTrack** — `/facilities` and `/exercises` (CRUD), `/workouts/{date}` (sets, summary), `/workouts/{date}/card` (workout ring share card), `/prs` (personal records)
 
 **Coach** — `POST /agent/chat` with a message and optional images
 

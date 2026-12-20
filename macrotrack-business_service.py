@@ -4,10 +4,13 @@ import json
 from uuid import uuid4
 from datetime import datetime
 
+import off_db
+
 BASE_FOLDER = "macrotrack"
 DAYS_FOLDER = os.path.join(BASE_FOLDER, "daily_tracking")
 FOOD_BASE = os.path.join(BASE_FOLDER, "foods.json")
 MEAL_BASE = os.path.join(BASE_FOLDER, "meals.json")
+DRAFT_BASE = os.path.join(BASE_FOLDER, "draft.json")
 GOAL_BASE = "goals.json"
 
 DEFAULT_GOALS = {"kcal": 2000, "fat": 65, "protein": 120, "carbs": 250}
@@ -18,19 +21,19 @@ DEFAULT_GOALS = {"kcal": 2000, "fat": 65, "protein": 120, "carbs": 250}
 
 class quick_add(BaseModel):
     name : str
-    kcal : int
-    fat : int
-    protein : int
-    carbs : int
+    kcal : float
+    fat : float
+    protein : float
+    carbs : float
 
 class food(BaseModel):
     id : str
     name : str
     brand : str = ""
-    kcal : int
-    fat : int
-    protein : int
-    carbs : int
+    kcal : float
+    fat : float
+    protein : float
+    carbs : float
 
 class food_portion(BaseModel):
     food : food
@@ -41,10 +44,10 @@ class meal(BaseModel):
     foods : list[food_portion]
 
 class macros(BaseModel):
-    kcal : int = 0
-    fat : int = 0
-    protein : int = 0
-    carbs : int = 0
+    kcal : float = 0
+    fat : float = 0
+    protein : float = 0
+    carbs : float = 0
 
 class day_entry(BaseModel):
     id : str
@@ -56,6 +59,20 @@ class day_summary(BaseModel):
     date : str
     goal : macros
     consumed : macros
+    remaining : macros
+
+class draft_item(BaseModel):
+    id : str
+    name : str
+    kcal : float
+    fat : float
+    protein : float
+    carbs : float
+    portion_size : str = "100" # macros are per 100g, scaled by portion_size / 100
+
+class draft_summary(BaseModel):
+    items : list[draft_item]
+    totals : macros
     remaining : macros
 
 
@@ -76,6 +93,9 @@ def init():
             f.write(r"{}")
     if not os.path.exists(GOAL_BASE):
         save_goals(**DEFAULT_GOALS)
+    if not os.path.exists(DRAFT_BASE):
+        with open(DRAFT_BASE, "w", encoding='utf-8') as f:
+            json.dump({"items": []}, f, ensure_ascii=True, indent=4)
 
 def init_daily_tracking(date:str):
     filename = date+".json"
@@ -99,7 +119,7 @@ def load_meals():
 #Foods & meals CRUD
 ##################################
 
-def save_food(name:str,kcal:int,fat:int,protein:int,carbs:int, brand:str = "") -> food:
+def save_food(name:str,kcal:float,fat:float,protein:float,carbs:float, brand:str = "") -> food:
     id = get_id()
     new_food = food(id=id,name=name,brand=brand,kcal=kcal,protein=protein,fat=fat,carbs=carbs)
     content = load_foods()
@@ -128,10 +148,14 @@ def _product_macros(data: dict, fallback_name: str = "Product") -> dict:
 
 def fetch_product_barcode(code:str) -> dict | None:
     """Look up a product on Open Food Facts and return its macros per 100g,
-    or None if the barcode is unknown."""
+    or None if the barcode is unknown. Falls back to the local offline database
+    only when the online service is unreachable (network error, timeout...)."""
     import openfoodfacts
     api = openfoodfacts.API(user_agent="PRFORM/1.0 (personal use)")
-    data = api.product.get(code, fields=["code", "product_name", "brands", "nutriments"])
+    try:
+        data = api.product.get(code, fields=["code", "product_name", "brands", "nutriments"])
+    except Exception:
+        return off_db.fetch_barcode(code) if off_db.available() else None
     if not data or not data.get("code"):
         return None
     return _product_macros(data, fallback_name=f"Product {code}")
@@ -145,7 +169,9 @@ def decode_barcode_image(image_path:str) -> str | None:
 
 def search_products(query:str, limit:int = 10) -> list[dict]:
     """Search products on Open Food Facts by name and return candidates
-    with their macros per 100g (not added to the database)."""
+    with their macros per 100g (not added to the database). The local offline
+    database is used only as a fallback when the online search definitively
+    fails after its retries."""
     import time
     import openfoodfacts
     api = openfoodfacts.API(user_agent="PRFORM/1.0 (personal use)")
@@ -157,6 +183,9 @@ def search_products(query:str, limit:int = 10) -> list[dict]:
         except Exception as e:
             last_error = e
             time.sleep(3)
+    if off_db.available():
+        # online search did not succeed: use the offline database
+        return off_db.search(query, limit)
     raise RuntimeError(f"Open Food Facts search failed: {last_error}")
 
 def get_food(food_id:str) -> food | None:
@@ -168,7 +197,7 @@ def find_foods(query:str) -> list[food]:
     return [food(**data) for data in load_foods().values()
             if q in data["name"].lower() or q in data["brand"].lower()]
 
-def update_food(food_id:str, name:str, kcal:int, fat:int, protein:int, carbs:int, brand:str = "") -> food | None:
+def update_food(food_id:str, name:str, kcal:float, fat:float, protein:float, carbs:float, brand:str = "") -> food | None:
     content = load_foods()
     if food_id not in content:
         return None
@@ -236,14 +265,11 @@ def calculate(portion) -> quick_add:
     multiplier = parse_portion(portion.portion_size)
     return quick_add(
         name=base.name,
-        kcal=round_half_up(base.kcal * multiplier),
-        fat=round_half_up(base.fat * multiplier),
-        protein=round_half_up(base.protein * multiplier),
-        carbs=round_half_up(base.carbs * multiplier),
+        kcal=round(base.kcal * multiplier, 1),
+        fat=round(base.fat * multiplier, 1),
+        protein=round(base.protein * multiplier, 1),
+        carbs=round(base.carbs * multiplier, 1),
     )
-
-def round_half_up(value:float) -> int:
-    return int(value + 0.5)
 
 def _day_file(date:str) -> str:
     return os.path.join(DAYS_FOLDER, date+".json")
@@ -280,10 +306,11 @@ def add_meal(meal_id:str, date:str, hour:str = "12") -> list[day_entry]:
         return []
     return [add_food(portion, date, hour) for portion in target.foods]
 
-def quick_add_food(quick:quick_add, date:str, hour:str = "12") -> day_entry:
+def quick_add_food(quick:quick_add, date:str, hour:str = "12", portion_size:str = "100") -> day_entry:
+    """Log a quick-add food: macros are per 100g, scaled by portion_size / 100."""
     new_food = food(id=get_id(), name=quick.name, kcal=quick.kcal,
                     fat=quick.fat, protein=quick.protein, carbs=quick.carbs)
-    return add_food(food_portion(food=new_food, portion_size="100"), date, hour)
+    return add_food(food_portion(food=new_food, portion_size=portion_size), date, hour)
 
 def remove_entry(date:str, entry_id:str) -> bool:
     entries = load_day(date)
@@ -306,7 +333,7 @@ def load_goals() -> macros:
         content = json.load(f)
     return macros(**content.get("food_goal", DEFAULT_GOALS))
 
-def save_goals(kcal:int, fat:int, protein:int, carbs:int) -> macros:
+def save_goals(kcal:float, fat:float, protein:float, carbs:float) -> macros:
     goal = macros(kcal=kcal, fat=fat, protein=protein, carbs=carbs)
     with open(GOAL_BASE,"w", encoding='utf-8') as f:
         json.dump({"food_goal": goal.model_dump()}, f, ensure_ascii=True, indent=4)
@@ -315,18 +342,93 @@ def save_goals(kcal:int, fat:int, protein:int, carbs:int) -> macros:
 def get_day_summary(date:str) -> day_summary:
     consumed = macros()
     for entry in load_day(date):
-        consumed.kcal += entry.food.kcal
-        consumed.fat += entry.food.fat
-        consumed.protein += entry.food.protein
-        consumed.carbs += entry.food.carbs
+        consumed.kcal = round(consumed.kcal + entry.food.kcal, 1)
+        consumed.fat = round(consumed.fat + entry.food.fat, 1)
+        consumed.protein = round(consumed.protein + entry.food.protein, 1)
+        consumed.carbs = round(consumed.carbs + entry.food.carbs, 1)
     goal = load_goals()
     remaining = macros(
-        kcal=goal.kcal - consumed.kcal,
-        fat=goal.fat - consumed.fat,
-        protein=goal.protein - consumed.protein,
-        carbs=goal.carbs - consumed.carbs,
+        kcal=round(goal.kcal - consumed.kcal, 1),
+        fat=round(goal.fat - consumed.fat, 1),
+        protein=round(goal.protein - consumed.protein, 1),
+        carbs=round(goal.carbs - consumed.carbs, 1),
     )
     return day_summary(date=date, goal=goal, consumed=consumed, remaining=remaining)
+
+
+##################################
+#Draft (foods prepared but not logged yet)
+##################################
+
+def load_draft() -> list[draft_item]:
+    with open(DRAFT_BASE, "r", encoding='utf-8') as f:
+        content = json.load(f)
+    return [draft_item(**item) for item in content.get("items", [])]
+
+def save_draft(items:list[draft_item]):
+    with open(DRAFT_BASE, "w", encoding='utf-8') as f:
+        json.dump({"items": [i.model_dump() for i in items]}, f, ensure_ascii=True, indent=4)
+
+def add_draft_item(name:str, kcal:float, fat:float, protein:float, carbs:float, portion_size:str = "100") -> draft_item:
+    item = draft_item(id=get_id(), name=name, kcal=kcal, fat=fat, protein=protein,
+                      carbs=carbs, portion_size=portion_size)
+    items = load_draft()
+    items.append(item)
+    save_draft(items)
+    return item
+
+def update_draft_item(draft_id:str, name:str, kcal:float, fat:float, protein:float, carbs:float,
+                      portion_size:str = "100") -> draft_item | None:
+    items = load_draft()
+    for i, item in enumerate(items):
+        if item.id == draft_id:
+            updated = draft_item(id=draft_id, name=name, kcal=kcal, fat=fat, protein=protein,
+                                 carbs=carbs, portion_size=portion_size)
+            items[i] = updated
+            save_draft(items)
+            return updated
+    return None
+
+def delete_draft_item(draft_id:str) -> bool:
+    items = load_draft()
+    remaining = [i for i in items if i.id != draft_id]
+    if len(remaining) == len(items):
+        return False
+    save_draft(remaining)
+    return True
+
+def draft_totals(items:list[draft_item]) -> macros:
+    totals = macros()
+    for i in items:
+        multiplier = parse_portion(i.portion_size)
+        totals.kcal = round(totals.kcal + i.kcal * multiplier, 1)
+        totals.fat = round(totals.fat + i.fat * multiplier, 1)
+        totals.protein = round(totals.protein + i.protein * multiplier, 1)
+        totals.carbs = round(totals.carbs + i.carbs * multiplier, 1)
+    return totals
+
+def get_draft_summary(date:str) -> draft_summary:
+    """Draft items plus the calories that would remain on the day's goal
+    if all draft items were logged on that date."""
+    items = load_draft()
+    totals = draft_totals(items)
+    day = get_day_summary(date)
+    remaining = macros(
+        kcal=round(day.goal.kcal - day.consumed.kcal - totals.kcal, 1),
+        fat=round(day.goal.fat - day.consumed.fat - totals.fat, 1),
+        protein=round(day.goal.protein - day.consumed.protein - totals.protein, 1),
+        carbs=round(day.goal.carbs - day.consumed.carbs - totals.carbs, 1),
+    )
+    return draft_summary(items=items, totals=totals, remaining=remaining)
+
+def commit_draft(date:str, hour:str = "12") -> list[day_entry]:
+    """Log every draft item into the day's tracking and empty the draft."""
+    items = load_draft()
+    entries = [quick_add_food(quick_add(
+        name=i.name, kcal=i.kcal, fat=i.fat, protein=i.protein, carbs=i.carbs,
+    ), date, hour, portion_size=i.portion_size) for i in items]
+    save_draft([])
+    return entries
 
 
 ##################################

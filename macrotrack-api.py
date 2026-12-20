@@ -7,6 +7,8 @@ from pydantic import BaseModel
 from fastapi import APIRouter, File, HTTPException, Path, Query, UploadFile
 from fastapi.responses import Response
 
+import describe
+
 # the card renderer file name contains a dash, so it must be loaded via importlib
 _CARD_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "macrotrack-card.py")
 _card_spec = importlib.util.spec_from_file_location("macrotrack_card", _CARD_PATH)
@@ -27,10 +29,10 @@ bs.init()
 class food_create(BaseModel):
     name : str
     brand : str = ""
-    kcal : int
-    fat : int
-    protein : int
-    carbs : int
+    kcal : float
+    fat : float
+    protein : float
+    carbs : float
 
 class portion_create(BaseModel):
     food_id : str
@@ -40,10 +42,33 @@ class meal_create(BaseModel):
     foods : list[portion_create]
 
 class goals_update(BaseModel):
-    kcal : int
-    fat : int
-    protein : int
-    carbs : int
+    kcal : float
+    fat : float
+    protein : float
+    carbs : float
+
+class quick_add_create(BaseModel):
+    name : str
+    kcal : float # per 100g
+    fat : float # per 100g
+    protein : float # per 100g
+    carbs : float # per 100g
+    portion_size : str = "100" # in grams, macros are scaled by portion_size / 100
+
+class describe_create(BaseModel):
+    description : str
+
+class draft_create(BaseModel):
+    name : str
+    kcal : float # per 100g
+    fat : float # per 100g
+    protein : float # per 100g
+    carbs : float # per 100g
+    portion_size : str = "100" # in grams, macros are scaled by portion_size / 100
+
+class draft_commit(BaseModel):
+    date : str
+    hour : str = "12"
 
 
 ##################################
@@ -175,8 +200,10 @@ def add_entry(payload:portion_create, date:str = Path(pattern=_DATE_PATTERN), ho
     return bs.add_food(_portion_or_404(payload), date, hour)
 
 @router.post("/days/{date}/quick-add", response_model=bs.day_entry, status_code=201)
-def quick_add(payload:bs.quick_add, date:str = Path(pattern=_DATE_PATTERN), hour:str = Query(default="12")):
-    return bs.quick_add_food(payload, date, hour)
+def quick_add(payload:quick_add_create, date:str = Path(pattern=_DATE_PATTERN), hour:str = Query(default="12")):
+    quick = bs.quick_add(name=payload.name, kcal=payload.kcal, fat=payload.fat,
+                         protein=payload.protein, carbs=payload.carbs)
+    return bs.quick_add_food(quick, date, hour, portion_size=payload.portion_size)
 
 @router.post("/days/{date}/meals/{meal_id}", response_model=list[bs.day_entry], status_code=201)
 def add_meal_to_day(meal_id:str, date:str = Path(pattern=_DATE_PATTERN), hour:str = Query(default="12")):
@@ -196,6 +223,39 @@ def read_goals():
 @router.put("/goals", response_model=bs.macros)
 def update_goals(payload:goals_update):
     return bs.save_goals(payload.kcal, payload.fat, payload.protein, payload.carbs)
+
+@router.post("/describe")
+def describe_food(payload:describe_create):
+    try:
+        return describe.describe_food(payload.description)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+@router.get("/draft", response_model=bs.draft_summary)
+def read_draft(date:str = Query(pattern=_DATE_PATTERN)):
+    return bs.get_draft_summary(date)
+
+@router.post("/draft", response_model=bs.draft_item, status_code=201)
+def add_draft_item(payload:draft_create):
+    return bs.add_draft_item(payload.name, payload.kcal, payload.fat, payload.protein,
+                             payload.carbs, payload.portion_size)
+
+@router.put("/draft/{draft_id}", response_model=bs.draft_item)
+def edit_draft_item(draft_id:str, payload:draft_create):
+    updated = bs.update_draft_item(draft_id, payload.name, payload.kcal, payload.fat,
+                                   payload.protein, payload.carbs, payload.portion_size)
+    if updated is None:
+        raise HTTPException(status_code=404, detail=f"draft item {draft_id} not found")
+    return updated
+
+@router.delete("/draft/{draft_id}", status_code=204)
+def remove_draft_item(draft_id:str):
+    if not bs.delete_draft_item(draft_id):
+        raise HTTPException(status_code=404, detail=f"draft item {draft_id} not found")
+
+@router.post("/draft/commit", response_model=list[bs.day_entry], status_code=201)
+def commit_draft(payload:draft_commit):
+    return bs.commit_draft(payload.date, payload.hour)
 
 @router.get("/days/{date}/card", include_in_schema=False)
 def day_hour_card(date:str = Path(pattern=_DATE_PATTERN), hour:str = Query(pattern=r"^\d{1,2}$")):
