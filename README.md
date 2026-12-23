@@ -1,10 +1,11 @@
 # PRFORM
 
-Personal fitness platform with two trackers and an AI coach:
+Personal fitness platform with three trackers and an AI coach:
 
 - **MacroTrack** — nutrition: foods database, meals, daily logging, macro goals
 - **LiftTrack** — strength training: facilities, exercises, daily workouts, PRs
-- **PRFORM Coach** — AI chat assistant that can read and update your nutrition and workout data via tools
+- **FitTrack** — activity: steps, calories, heart rate, sleep, weight and exercises from Google Health (bracelet data)
+- **PRFORM Coach** — AI chat assistant that can read and update your nutrition, workout and activity data via tools
 
 Single-process app: FastAPI backend + vanilla JS SPA (`static/`), with all data stored in local JSON files. No database required.
 
@@ -60,9 +61,13 @@ macrotrack-tools.py            # Coach tools for nutrition
 lifttrack-api.py               # LiftTrack routes
 lifttrack-business_service.py  # LiftTrack logic (facilities, exercises, workouts, PRs)
 lifttrack-tools.py             # Coach tools for training
+fittrack-api.py                # FitTrack routes (local read + Google Health hard refresh)
+fittrack-tools.py              # Coach tools for activity data
+ghealth.py                     # Google Health API v4 connector (OAuth, fetching, local storage)
 static/                        # frontend (index.html, app.js, styles.css)
 macrotrack/                    # nutrition data (foods.json, meals.json, daily_tracking/, goals.json)
 lifttrack/                     # training data (facilities.json, exercises.json, workouts/)
+fittrack/                      # activity data (one JSON file per day, synced from Google Health)
 ```
 
 ## Data storage
@@ -78,6 +83,7 @@ lifttrack/                     # training data (facilities.json, exercises.json,
 | Facilities | `lifttrack/facilities.json` |
 | Exercises | `lifttrack/exercises.json` |
 | Workout sets | `lifttrack/workouts/DD-MM-YYYY.json` |
+| Fit day summaries | `fittrack/DD-MM-YYYY.json` |
 
 Dates use the `DD-MM-YYYY` format everywhere (API and files).
 
@@ -87,8 +93,12 @@ Dates use the `DD-MM-YYYY` format everywhere (API and files).
 
 **LiftTrack** — `/facilities` and `/exercises` (CRUD), `/workouts/{date}` (sets, summary), `/workouts/{date}/card` (workout ring share card), `/prs` (personal records)
 
+**FitTrack** — `GET /fittrack/{date}` reads the local day summary, `POST /fittrack/{date}/refresh` performs a hard refresh from Google Health (the only path that calls the Google API)
+
+**Google Health setup** — requires a `client_secret*.json` at the project root and a test-user Google account (the `googlehealth.*` scopes are restricted). Authentication is handled automatically: when Sync is pressed without valid tokens, the app opens the Google consent page in a new tab, exchanges the code on the root route and resumes the sync. Access tokens are refreshed before expiry (60 s margin) on every hard refresh. CLI fallback: `python ghealth.py auth`, then `python ghealth.py sync [--days N]`.
+
 **Coach** — `POST /agent/chat` with a message and optional images
 
 ## Frontend
 
-The SPA (`static/`) has two main views (MacroTrack, LiftTrack) with sub-tabs, plus the Coach chat. In MacroTrack → Foods, a food can be added three ways: manually, via Open Food Facts text search, or via barcode (number or photo).
+The SPA (`static/`) has three main views (MacroTrack, LiftTrack, FitTrack) with sub-tabs, plus the Coach chat. In MacroTrack → Foods, a food can be added three ways: manually, via Open Food Facts text search, or via barcode (number or photo). FitTrack only calls Google Health on explicit user Sync (hard refresh); day browsing reads the local cache.

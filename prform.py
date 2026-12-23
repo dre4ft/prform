@@ -4,7 +4,7 @@ import shutil
 import tempfile
 from uuid import uuid4
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -19,6 +19,11 @@ _lift_router_spec = importlib.util.spec_from_file_location("lifttrack_router", _
 lifttrack_router = importlib.util.module_from_spec(_lift_router_spec)
 _lift_router_spec.loader.exec_module(lifttrack_router)
 
+_FIT_ROUTER_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fittrack-api.py")
+_fit_router_spec = importlib.util.spec_from_file_location("fittrack_router", _FIT_ROUTER_PATH)
+fittrack_router = importlib.util.module_from_spec(_fit_router_spec)
+_fit_router_spec.loader.exec_module(fittrack_router)
+
 import agent as agent_mod
 
 _agent = agent_mod.Agent()
@@ -30,6 +35,7 @@ _agent = agent_mod.Agent()
 app = FastAPI(title="PRFORM API")
 app.include_router(macrotrack_router.router)
 app.include_router(lifttrack_router.router)
+app.include_router(fittrack_router.router)
 
 @app.middleware("http")
 async def no_cache_static(request, call_next):
@@ -42,7 +48,12 @@ _STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 app.mount("/static", StaticFiles(directory=_STATIC_DIR), name="static")
 
 @app.get("/", include_in_schema=False)
-def index():
+def index(request: Request, code: str = "", error: str = ""):
+    # landing du consentement Google Health OAuth : le redirect est sans chemin
+    # (http://localhost:<port>/), le code est donc reçu sur la route racine
+    if code or error:
+        return fittrack_router.oauth_landing(
+            code, error, fittrack_router.build_redirect_uri(request))
     return FileResponse(os.path.join(_STATIC_DIR, "index.html"))
 
 @app.post("/agent/chat", include_in_schema=False)

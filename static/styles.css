@@ -191,7 +191,9 @@ h3 { font-size: 1.3rem; margin-bottom: 12px; }
 
 .date-nav { display: flex; align-items: center; gap: 6px; }
 
-#date-input {
+#date-input,
+#lift-date-input,
+#fit-date-input {
   font: 600 0.95rem var(--font-body);
   color: var(--color-text);
   background: var(--color-surface-2);

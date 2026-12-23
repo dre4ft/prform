@@ -36,6 +36,10 @@
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.4 14.4 9.6 9.6"/><path d="M18.657 21.485a2 2 0 1 1-2.829-2.828l-1.767 1.768a2 2 0 1 1-2.829-2.829l6.364-6.364a2 2 0 1 1 2.829 2.829l-1.768 1.767a2 2 0 1 1 2.828 2.829z"/><path d="m21.5 21.5-1.4-1.4"/><path d="M3.9 3.9 2.5 2.5"/><path d="M6.404 12.768a2 2 0 1 1-2.829-2.829l1.768-1.767a2 2 0 1 1-2.828-2.829l2.828-2.828a2 2 0 1 1 2.829 2.828l1.767-1.768a2 2 0 1 1 2.829 2.829z"/></svg>
       <span>Lift</span>
     </button>
+    <button class="nav-item" data-view="fit">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+      <span>Fit</span>
+    </button>
     <button class="nav-item" data-view="coach">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>
       <span>Coach</span>
@@ -553,6 +557,41 @@
           </div>
           <p id="prs-empty" class="empty" hidden>No sets logged yet — PRs appear once you log sets.</p>
         </section>
+      </section>
+    </section>
+
+    <!-- ============ FIT ============ -->
+    <section id="view-fit" class="view" hidden aria-labelledby="fit-title">
+      <div class="view-head">
+        <h2 id="fit-title">FitTrack</h2>
+        <div class="date-nav">
+          <button id="fit-prev-day" class="icon-btn" aria-label="Previous day">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
+          <input type="date" id="fit-date-input" aria-label="Select activity day">
+          <button id="fit-next-day" class="icon-btn" aria-label="Next day">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+          <button id="fit-sync" class="btn btn-primary">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+            Sync
+          </button>
+        </div>
+      </div>
+
+      <p class="helper">Data is only fetched from Google Health when you press Sync — everything else is read from the local cache.</p>
+
+      <div id="fit-summary" class="summary-grid" aria-live="polite"></div>
+
+      <section id="fit-errors-card" class="card" hidden aria-labelledby="fit-errors-title">
+        <h3 id="fit-errors-title">Sync issues</h3>
+        <ul id="fit-errors-list" class="list"></ul>
+      </section>
+
+      <section class="card" aria-labelledby="fit-exercises-title">
+        <h3 id="fit-exercises-title">Exercises</h3>
+        <ul id="fit-exercises-list" class="list"></ul>
+        <p id="fit-exercises-empty" class="empty" hidden>No exercises recorded for this day.</p>
       </section>
     </section>
 

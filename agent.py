@@ -16,12 +16,19 @@ _lt_spec = importlib.util.spec_from_file_location("lifttrack_tools", _LT_PATH)
 lt = importlib.util.module_from_spec(_lt_spec)
 _lt_spec.loader.exec_module(lt)
 
+_FT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fittrack-tools.py")
+_ft_spec = importlib.util.spec_from_file_location("fittrack_tools", _FT_PATH)
+ft = importlib.util.module_from_spec(_ft_spec)
+_ft_spec.loader.exec_module(ft)
+
 
 def _execute_tool_call(tool_call) -> dict:
     """Dispatch the tool call to the right tools module."""
     name = tool_call.function.name
     if lt.knows_tool(name):
         return lt.execute_tool_call(tool_call)
+    if ft.knows_tool(name):
+        return ft.execute_tool_call(tool_call)
     return mt.execute_tool_call(tool_call)
 
 
@@ -29,10 +36,14 @@ def _default_system_prompt() -> str:
     today = datetime.now().strftime("%d-%m-%Y")
     return (
         f"You are the PRFORM assistant, an AI coach for a fitness platform. Today is {today}.\n"
-        "PRFORM has two features: MacroTrack, the nutrition tracker (foods, meals, daily "
-        "tracking, macro goals) and LiftTrack, the workout tracker (facilities, exercises, "
-        "daily sets with weight, reps and RPE).\n"
-        "Use the available tools to read and update the user's nutrition and workout data.\n"
+        "PRFORM has three features: MacroTrack, the nutrition tracker (foods, meals, daily "
+        "tracking, macro goals), LiftTrack, the workout tracker (facilities, exercises, "
+        "daily sets with weight, reps and RPE) and FitTrack, the activity tracker fed by "
+        "Google Health (steps, calories, heart rate, sleep, weight, floors, exercises "
+        "tracked by the user's bracelet). FitTrack data is only fetched from Google Health "
+        "on an explicit refresh — reading it locally is free.\n"
+        "Use the available tools to read and update the user's nutrition, workout and "
+        "activity data.\n"
         "You can call several tools in sequence before answering: for example search for an "
         "exercise, log a set, then read the workout summary to report back.\n"
         "You can also analyze photos sent by the user (meals, food labels).\n"
@@ -50,7 +61,7 @@ class Agent:
                  provider: str | None = None):
         self.provider = provider
         self.model = model or ai.default_model(provider)
-        self.tools = tools or (mt.TOOLS + lt.TOOLS)
+        self.tools = tools or (mt.TOOLS + lt.TOOLS + ft.TOOLS)
         self.system_prompt = system_prompt or _default_system_prompt()
         self.max_iterations = max_iterations
 

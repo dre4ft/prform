@@ -2,6 +2,7 @@
 
 const API = "/macrotrack";
 const LIFT_API = "/lifttrack";
+const FIT_API = "/fittrack";
 
 /* ---------- helpers ---------- */
 
@@ -20,7 +21,7 @@ function parsePortion(p) {
 function round1(n) { return Math.round(n * 10) / 10; }
 const fmtNum = (n) => (Number.isInteger(n) ? String(n) : String(round1(n)));
 
-const state = { date: todayStr(), liftDate: todayStr(), foods: [], meals: [], exercises: [], facilities: [] };
+const state = { date: todayStr(), liftDate: todayStr(), fitDate: todayStr(), foods: [], meals: [], exercises: [], facilities: [] };
 
 const ICONS = {
   trash: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
@@ -29,6 +30,8 @@ const ICONS = {
   download: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>',
   pencil: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>',
   dumbbell: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.4 14.4 9.6 9.6"/><path d="M18.657 21.485a2 2 0 1 1-2.829-2.828l-1.767 1.768a2 2 0 1 1-2.829-2.829l6.364-6.364a2 2 0 1 1 2.829 2.829l-1.768 1.767a2 2 0 1 1 2.828 2.829z"/><path d="m21.5 21.5-1.4-1.4"/><path d="M3.9 3.9 2.5 2.5"/><path d="M6.404 12.768a2 2 0 1 1-2.829-2.829l1.768-1.767a2 2 0 1 1-2.828-2.829l2.828-2.828a2 2 0 1 1 2.829 2.828l1.767-1.768a2 2 0 1 1 2.829 2.829z"/></svg>',
+  activity: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>',
+  refresh: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>',
 };
 
 function h(tag, attrs = {}, ...children) {
@@ -81,6 +84,7 @@ async function rawApi(base, path, options = {}) {
 
 const api = (path, options) => rawApi(API, path, options);
 const liftApi = (path, options) => rawApi(LIFT_API, path, options);
+const fitApi = (path, options) => rawApi(FIT_API, path, options);
 
 function toast(msg, kind = "") {
   const node = $("#toast");
@@ -116,10 +120,11 @@ function showView(name) {
     if (b.dataset.view === name) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
   }
-  $("#brand-feature").textContent = name === "macro" ? "MacroTrack" : name === "lift" ? "LiftTrack" : "Coach";
+  $("#brand-feature").textContent = name === "macro" ? "MacroTrack" : name === "lift" ? "LiftTrack" : name === "fit" ? "FitTrack" : "Coach";
   $("#main").focus({ preventScroll: true });
   if (name === "macro") showSubview(featureSub.macro);
   else if (name === "lift") showSubview(featureSub.lift);
+  else if (name === "fit") loadFit();
   else if (name === "coach") scrollChat();
 }
 
@@ -1476,6 +1481,131 @@ function renderPRs(prs) {
     )
   ));
 }
+
+/* ---------- fit ---------- */
+
+function setFitDate(dateStr) {
+  state.fitDate = dateStr;
+  loadFit();
+}
+
+async function loadFit() {
+  $("#topbar-date").textContent = state.fitDate;
+  $("#fit-date-input").value = toInputDate(state.fitDate);
+  try {
+    renderFit(await fitApi(`/${state.fitDate}`));
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+const fmtHours = (mins) => `${Math.round(mins / 6) / 10} h`;
+
+function renderFit(data) {
+  $("#fit-errors-card").hidden = true;
+  if (!data.synced) {
+    $("#fit-summary").replaceChildren(
+      h("div", { class: "macro-card hero" },
+        h("span", { class: "label", html: ICONS.activity }, "No data"),
+        h("p", { class: "macro-num", style: "font-size:1.5rem; margin-top:10px" },
+          "This day has not been synced yet."),
+        h("p", { class: "remain" }, "Press Sync to fetch it from Google Health.")
+      ));
+    $("#fit-exercises-empty").hidden = true;
+    $("#fit-exercises-list").replaceChildren();
+    return;
+  }
+  const hr = data.heart_rate;
+  const cards = [
+    { label: "Steps", value: data.steps, fmt: (v) => v.toLocaleString("en-US"), hero: true, icon: ICONS.activity, sub: "from bracelet" },
+    { label: "Calories", value: data.total_calories_kcal, fmt: fmtNum, unit: "kcal", tone: "tone-protein", sub: "burned" },
+    { label: "Heart rate", value: hr ? hr.avg : null, fmt: fmtNum, unit: "bpm", tone: "tone-carbs", sub: hr ? `min ${fmtNum(hr.min)} · max ${fmtNum(hr.max)}` : "not recorded" },
+    { label: "Sleep", value: data.sleep_minutes_asleep, fmt: fmtHours, tone: "tone-fat", sub: "asleep" },
+    { label: "Weight", value: data.weight_kg, fmt: fmtNum, unit: "kg", sub: "latest" },
+    { label: "Floors", value: data.floors, fmt: fmtNum, sub: "climbed" },
+  ];
+  $("#fit-summary").replaceChildren(...cards.map((c) =>
+    h("div", { class: "macro-card " + (c.hero ? "hero" : c.tone || "") },
+      h("span", { class: "label", html: c.icon || "" }, c.label),
+      h("p", { class: "macro-num" },
+        c.value === null || c.value === undefined ? "—" : c.fmt(c.value),
+        c.unit ? h("small", {}, " " + c.unit) : null),
+      h("p", { class: "remain" }, c.sub)
+    )));
+  renderFitExercises(data.exercises || []);
+  renderFitErrors(data);
+}
+
+const timeOf = (iso) => (iso ? iso.slice(11, 16) : "");
+
+function renderFitExercises(exercises) {
+  $("#fit-exercises-empty").hidden = exercises.length > 0;
+  $("#fit-exercises-list").replaceChildren(...exercises.map((e) =>
+    h("li", {},
+      h("div", { class: "main" },
+        h("strong", {}, e.name || "Exercise"),
+        h("span", { class: "meta" },
+          [timeOf(e.start), timeOf(e.end)].filter(Boolean).join(" – ") || "no time"))
+    )));
+}
+
+function renderFitErrors(data) {
+  const errors = [
+    ["steps_error", "Steps"],
+    ["calories_error", "Calories"],
+    ["floors_error", "Floors"],
+    ["heart_rate_error", "Heart rate"],
+    ["sleep_error", "Sleep"],
+    ["weight_error", "Weight"],
+    ["exercises_error", "Exercises"],
+  ].filter(([key]) => data[key]);
+  $("#fit-errors-card").hidden = errors.length === 0;
+  if (errors.length) {
+    $("#fit-errors-list").replaceChildren(...errors.map(([key, label]) =>
+      h("li", {},
+        h("div", { class: "main" },
+          h("strong", {}, label),
+          h("span", { class: "meta" }, String(data[key]))))));
+  }
+}
+
+async function ensureFitAuth() {
+  const status = await fitApi("/auth/status");
+  if (status.authenticated) return true;
+  const { auth_url } = await fitApi("/auth/url");
+  window.open(auth_url, "_blank");
+  toast("Sign in with Google in the new tab — sync resumes automatically");
+  for (let i = 0; i < 120; i++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    const s = await fitApi("/auth/status").catch(() => null);
+    if (s && s.authenticated) return true;
+  }
+  return false;
+}
+
+$("#fit-sync").addEventListener("click", async () => {
+  await run($("#fit-sync"), async () => {
+    if (!(await ensureFitAuth())) {
+      toast("Google sign-in was not completed — press Sync again to retry", "error");
+      return;
+    }
+    const data = await fitApi(`/${state.fitDate}/refresh`, { method: "POST" });
+    toast("FitTrack synced with Google Health");
+    renderFit(data);
+  });
+});
+
+$("#fit-prev-day").addEventListener("click", () => {
+  const d = parseDate(state.fitDate); d.setDate(d.getDate() - 1);
+  setFitDate(fmtDate(d));
+});
+$("#fit-next-day").addEventListener("click", () => {
+  const d = parseDate(state.fitDate); d.setDate(d.getDate() + 1);
+  setFitDate(fmtDate(d));
+});
+$("#fit-date-input").addEventListener("change", (ev) => {
+  if (ev.target.value) setFitDate(fromInputDate(ev.target.value));
+});
 
 /* ---------- init ---------- */
 
