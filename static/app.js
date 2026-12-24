@@ -21,7 +21,7 @@ function parsePortion(p) {
 function round1(n) { return Math.round(n * 10) / 10; }
 const fmtNum = (n) => (Number.isInteger(n) ? String(n) : String(round1(n)));
 
-const state = { date: todayStr(), liftDate: todayStr(), fitDate: todayStr(), foods: [], meals: [], exercises: [], facilities: [] };
+const state = { date: todayStr(), liftDate: todayStr(), fitDate: todayStr(), foods: [], meals: [], exercises: [], facilities: [], entryFoodId: null, workoutSummary: null };
 
 const ICONS = {
   trash: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
@@ -32,6 +32,7 @@ const ICONS = {
   dumbbell: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.4 14.4 9.6 9.6"/><path d="M18.657 21.485a2 2 0 1 1-2.829-2.828l-1.767 1.768a2 2 0 1 1-2.829-2.829l6.364-6.364a2 2 0 1 1 2.829 2.829l-1.768 1.767a2 2 0 1 1 2.828 2.829z"/><path d="m21.5 21.5-1.4-1.4"/><path d="M3.9 3.9 2.5 2.5"/><path d="M6.404 12.768a2 2 0 1 1-2.829-2.829l1.768-1.767a2 2 0 1 1-2.828-2.829l2.828-2.828a2 2 0 1 1 2.829 2.828l1.767-1.768a2 2 0 1 1 2.829 2.829z"/></svg>',
   activity: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>',
   refresh: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>',
+  image: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>',
 };
 
 function h(tag, attrs = {}, ...children) {
@@ -167,7 +168,7 @@ async function loadToday() {
       api(`/draft?date=${state.date}`),
     ]);
     state.foods = foods;
-    populateFoodSelect();
+    syncEntryFoodField();
     renderSummary(summary);
     renderEntries(entries);
     draftState = draft;
@@ -226,12 +227,12 @@ function renderEntries(entries) {
       h("div", { class: "hour-head" },
         h("span", { class: "hour-chip" }, hour.padStart(2, "0") + ":00"),
         h("span", { class: "meta hour-totals" }, `${fmtNum(t.kcal)} kcal · P ${fmtNum(t.protein)} · C ${fmtNum(t.carbs)} · F ${fmtNum(t.fat)}`),
-        h("a", {
+        h("button", {
+          type: "button",
           class: "btn-download",
-          href: `${API}/days/${state.date}/card?hour=${encodeURIComponent(hour)}`,
-          download: `prform-${state.date}-${hour.padStart(2, "0")}h.png`,
-          "aria-label": `Download share card for ${hour.padStart(2, "0")}:00`,
-        }, h("span", { html: ICONS.download }), "PNG")
+          "aria-label": `Share card for ${hour.padStart(2, "0")}:00`,
+          onClick: () => openHourCard(hour, items),
+        }, h("span", { html: ICONS.image }), "Card")
       ),
       h("ul", { class: "entry-sub" }, ...items.map((e) =>
         h("li", {},
@@ -261,22 +262,143 @@ async function deleteEntry(id) {
   }
 }
 
-function populateFoodSelect() {
-  const select = $("#entry-food");
-  const prev = select.value;
-  select.replaceChildren(...state.foods
-    .slice().sort((a, b) => a.name.localeCompare(b.name))
-    .map((f) => h("option", { value: f.id }, `${f.name} (${f.kcal} kcal/100g)`)));
-  if (prev && state.foods.some((f) => f.id === prev)) select.value = prev;
+function syncEntryFoodField() {
+  const food = state.foods.find((f) => f.id === state.entryFoodId);
+  if (!food) {
+    state.entryFoodId = null;
+    $("#entry-food").value = "";
+  } else {
+    $("#entry-food").value = food.name;
+  }
   const none = state.foods.length === 0;
-  $("#entry-submit").disabled = none;
+  $("#entry-submit").disabled = none || !state.entryFoodId;
   $("#food-empty-note").hidden = !none;
+  renderEntryMacros();
 }
+
+function renderEntryMacros() {
+  const box = $("#entry-macros");
+  const food = state.foods.find((f) => f.id === state.entryFoodId);
+  const portion = parseFloat($("#entry-portion").value);
+  if (!food || !Number.isFinite(portion) || portion <= 0) {
+    box.hidden = true;
+    return;
+  }
+  const m = portion / 100;
+  box.hidden = false;
+  box.replaceChildren(
+    h("span", { class: "draft-label" }, `${fmtNum(portion)} g : `),
+    h("span", {}, `${fmtNum(round1(food.kcal * m))} kcal`),
+    " · ",
+    h("span", { class: "text-protein" }, `P ${fmtNum(round1(food.protein * m))}`),
+    " · ",
+    h("span", { class: "text-carbs" }, `C ${fmtNum(round1(food.carbs * m))}`),
+    " · ",
+    h("span", { class: "text-fat" }, `F ${fmtNum(round1(food.fat * m))}`),
+  );
+}
+
+$("#entry-portion").addEventListener("input", renderEntryMacros);
+
+/* ---------- food combobox (search + suggestions) ---------- */
+
+let entryFoodActive = -1;
+
+function foodMatches(query) {
+  const q = query.trim().toLowerCase();
+  return state.foods
+    .filter((f) => !q || f.name.toLowerCase().includes(q) || f.brand.toLowerCase().includes(q))
+    .slice()
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function renderFoodSuggestions() {
+  const list = $("#entry-food-listbox");
+  const items = foodMatches($("#entry-food").value).slice(0, 10);
+  entryFoodActive = -1;
+  $("#entry-food").removeAttribute("aria-activedescendant");
+  list.hidden = items.length === 0;
+  $("#entry-food").setAttribute("aria-expanded", String(!list.hidden));
+  list.replaceChildren(...items.map((f) =>
+    h("li", {
+      class: "combobox-option",
+      role: "option",
+      id: "entry-food-opt-" + f.id,
+      "aria-selected": String(f.id === state.entryFoodId),
+      onMousedown: (ev) => { ev.preventDefault(); selectEntryFood(f); },
+    },
+      h("span", {}, f.name + (f.brand ? ` — ${f.brand}` : "")),
+      h("span", { class: "cb-meta" }, `${f.kcal} kcal/100g`)
+    )));
+}
+
+function setEntryFoodActive(index) {
+  const opts = [...$("#entry-food-listbox").children];
+  if (index < 0 || opts.length === 0) {
+    entryFoodActive = -1;
+    $("#entry-food").removeAttribute("aria-activedescendant");
+    return;
+  }
+  entryFoodActive = ((index % opts.length) + opts.length) % opts.length;
+  opts.forEach((o, i) => o.classList.toggle("active", i === entryFoodActive));
+  $("#entry-food").setAttribute("aria-activedescendant", opts[entryFoodActive].id);
+  opts[entryFoodActive].scrollIntoView({ block: "nearest" });
+}
+
+function closeFoodSuggestions() {
+  $("#entry-food-listbox").hidden = true;
+  $("#entry-food").setAttribute("aria-expanded", "false");
+  setEntryFoodActive(-1);
+}
+
+function selectEntryFood(f) {
+  state.entryFoodId = f.id;
+  $("#entry-food").value = f.name;
+  closeFoodSuggestions();
+  syncEntryFoodField();
+}
+
+$("#entry-food").addEventListener("input", () => {
+  state.entryFoodId = null;
+  $("#entry-submit").disabled = true;
+  renderEntryMacros();
+  renderFoodSuggestions();
+});
+
+$("#entry-food").addEventListener("focus", () => {
+  if (state.entryFoodId) $("#entry-food").select();
+  renderFoodSuggestions();
+});
+
+$("#entry-food").addEventListener("blur", closeFoodSuggestions);
+
+$("#entry-food").addEventListener("keydown", (ev) => {
+  const list = $("#entry-food-listbox");
+  if (list.hidden) return;
+  if (ev.key === "ArrowDown") {
+    ev.preventDefault();
+    setEntryFoodActive(entryFoodActive < 0 ? 0 : entryFoodActive + 1);
+  } else if (ev.key === "ArrowUp") {
+    ev.preventDefault();
+    setEntryFoodActive(entryFoodActive < 0 ? list.children.length - 1 : entryFoodActive - 1);
+  } else if (ev.key === "Enter") {
+    const active = list.children[entryFoodActive];
+    if (active) {
+      ev.preventDefault();
+      const f = state.foods.find((x) => x.id === active.id.replace("entry-food-opt-", ""));
+      if (f) selectEntryFood(f);
+    }
+  } else if (ev.key === "Escape") {
+    closeFoodSuggestions();
+  }
+});
 
 $("#entry-form").addEventListener("submit", (ev) => {
   ev.preventDefault();
+  const food = state.foods.find((f) => f.id === state.entryFoodId);
+  if (!food) { toast("Select a food", "error"); return; }
   const body = {
-    food_id: $("#entry-food").value,
+    food_id: food.id,
     portion_size: $("#entry-portion").value,
   };
   const hour = $("#entry-hour").value;
@@ -289,7 +411,7 @@ $("#entry-form").addEventListener("submit", (ev) => {
 });
 
 $("#entry-draft").addEventListener("click", async () => {
-  const food = state.foods.find((f) => f.id === $("#entry-food").value);
+  const food = state.foods.find((f) => f.id === state.entryFoodId);
   if (!food) { toast("Select a food", "error"); return; }
   await run($("#entry-draft"), async () => {
     await api("/draft", { method: "POST", body: JSON.stringify({
@@ -559,7 +681,7 @@ async function loadFoods() {
   try {
     const foods = await api("/foods");
     state.foods = foods;
-    populateFoodSelect();
+    syncEntryFoodField();
     renderFoods("");
   } catch (e) {
     toast(e.message, "error");
@@ -1013,6 +1135,7 @@ async function loadWorkout() {
     ]);
     state.exercises = exercises;
     state.facilities = facilities;
+    state.workoutSummary = summary;
     populateSetFacilityFilter();
     populateSetExerciseSelect();
     renderLiftSummary(summary);
@@ -1108,15 +1231,13 @@ function renderVolumeRing(summary) {
   const entries = Object.entries(byTarget).sort((a, b) => b[1] - a[1]);
   const total = round1(entries.reduce((acc, [, v]) => acc + v, 0));
 
-  const download = $("#ring-download");
+  const cardBtn = $("#ring-card");
   if (total === 0) {
-    download.hidden = true;
+    cardBtn.hidden = true;
     box.replaceChildren(h("p", { class: "empty" }, "No sets yet — the volume per muscle group will appear here."));
     return;
   }
-  download.hidden = false;
-  download.href = `${LIFT_API}/workouts/${state.liftDate}/card`;
-  download.download = `prform-${state.liftDate}-workout.png`;
+  cardBtn.hidden = false;
 
   const R = 74, C = 2 * Math.PI * R;
   const circles = [];
@@ -1481,6 +1602,148 @@ function renderPRs(prs) {
     )
   ));
 }
+
+/* ---------- share card modal ---------- */
+
+function scaleShareCard() {
+  const scale = Math.min(
+    (window.innerWidth * 0.94) / 1080,
+    (window.innerHeight * 0.88) / 1350,
+  );
+  $("#card-scale").style.transform = `translate(-50%, -50%) scale(${scale})`;
+}
+
+function openShareCard() {
+  scaleShareCard();
+  $("#card-modal").hidden = false;
+  document.body.style.overflow = "hidden";
+}
+
+function closeShareCard() {
+  $("#card-modal").hidden = true;
+  document.body.style.overflow = "";
+}
+
+$("#card-close").addEventListener("click", closeShareCard);
+$("#card-modal-backdrop").addEventListener("click", closeShareCard);
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape" && !$("#card-modal").hidden) closeShareCard();
+});
+window.addEventListener("resize", () => {
+  if (!$("#card-modal").hidden) scaleShareCard();
+});
+
+function shareRing(entries) {
+  const total = entries.reduce((a, e) => a + e.value, 0);
+  const R = 195, C = 2 * Math.PI * R;
+  const circles = [];
+  let offset = 0;
+  for (const e of entries) {
+    if (e.value <= 0) continue;
+    const frac = e.value / total;
+    circles.push(hsvg("circle", {
+      cx: 235, cy: 235, r: R,
+      fill: "none",
+      stroke: e.color,
+      "stroke-width": 80,
+      "stroke-dasharray": `${frac * C} ${C}`,
+      "stroke-dashoffset": String(-offset * C),
+      transform: "rotate(-90 235 235)",
+    }));
+    offset += frac;
+  }
+  return hsvg("svg", {
+    viewBox: "0 0 470 470",
+    width: 470, height: 470,
+    "aria-hidden": "true",
+  },
+    hsvg("circle", { cx: 235, cy: 235, r: R, fill: "none", stroke: "#232D38", "stroke-width": 80 }),
+    ...circles);
+}
+
+function shareCell(left, top, color, name, value, stacked) {
+  const cell = h("li", { class: "share-cell " + (stacked ? "stacked" : "inline"), style: `left:${left}px; top:${top}px` },
+    h("span", { class: "share-dot", style: `background:${color}` }),
+    h("span", { class: "share-name" }, name),
+    h("span", { class: "share-val" }, value));
+  return cell;
+}
+
+function openWorkoutCard() {
+  const s = state.workoutSummary;
+  if (!s || s.sets === 0) return;
+  const byTarget = {};
+  for (const e of s.exercises) {
+    const t = e.target || "other";
+    byTarget[t] = round1((byTarget[t] || 0) + e.volume);
+  }
+  const entries = Object.entries(byTarget).sort((a, b) => b[1] - a[1]);
+  const total = round1(entries.reduce((acc, [, v]) => acc + v, 0));
+
+  $("#share-date").textContent = state.liftDate;
+  $("#share-title").textContent = "WORKOUT";
+  $("#share-side").textContent = `${s.sets} SETS`;
+  const num = $("#share-big");
+  num.classList.toggle("long", fmtNum(total).length > 5);
+  $("#share-big-num").textContent = fmtNum(total);
+  $("#share-unit").textContent = "KG VOLUME";
+  $("#share-ring").replaceChildren(shareRing(
+    entries.map(([t, v]) => ({ value: v, color: targetColor(t) }))));
+
+  const slot = (1080 - 144) / 2;
+  const max = 6;
+  const shown = entries.length > max ? entries.slice(0, max - 1) : entries;
+  const cells = shown.map(([target, vol], i) => shareCell(
+    72 + (i % 2) * slot,
+    1196 + Math.floor(i / 2) * 44,
+    targetColor(target),
+    target,
+    `${fmtNum(vol)} kg · ${total > 0 ? Math.round((vol / total) * 100) : 0}%`,
+  ));
+  if (entries.length > max) {
+    cells.push(h("li", {
+      class: "share-cell inline",
+      style: `left:${72 + slot}px; top:${1196 + 2 * 44}px`,
+    }, h("span", { class: "share-val" }, `+${entries.length - (max - 1)} more groups`)));
+  }
+  $("#share-legend").replaceChildren(...cells);
+  openShareCard();
+}
+
+function openHourCard(hour, items) {
+  const t = hourTotals(items);
+  const totalG = t.protein + t.carbs + t.fat;
+
+  $("#share-date").textContent = state.date;
+  $("#share-title").textContent = `${String(hour).padStart(2, "0")}:00`;
+  $("#share-side").textContent = "";
+  const num = $("#share-big");
+  num.classList.toggle("long", fmtNum(t.kcal).length > 5);
+  $("#share-big-num").textContent = fmtNum(t.kcal);
+  $("#share-unit").textContent = "KCAL";
+  $("#share-ring").replaceChildren(shareRing([
+    { value: t.protein, color: "#38BDF8" },
+    { value: t.carbs, color: "#FBBF24" },
+    { value: t.fat, color: "#F472B6" },
+  ]));
+
+  const slot = (1080 - 144) / 3;
+  $("#share-legend").replaceChildren(...[
+    ["PROTEIN", t.protein, "#38BDF8"],
+    ["CARBS", t.carbs, "#FBBF24"],
+    ["FAT", t.fat, "#F472B6"],
+  ].map(([label, grams, color], i) => shareCell(
+    72 + i * slot,
+    1196,
+    color,
+    label,
+    `${fmtNum(grams)}g · ${totalG > 0 ? Math.round((grams / totalG) * 100) : 0}%`,
+    true,
+  )));
+  openShareCard();
+}
+
+$("#ring-card").addEventListener("click", openWorkoutCard);
 
 /* ---------- fit ---------- */
 

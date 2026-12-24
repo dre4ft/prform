@@ -79,7 +79,14 @@
           <form id="entry-form" class="form-row">
             <div class="field grow">
               <label for="entry-food">Food</label>
-              <select id="entry-food" required></select>
+              <div class="combobox">
+                <input id="entry-food" type="text" role="combobox" aria-expanded="false"
+                       aria-controls="entry-food-listbox" aria-autocomplete="list"
+                       autocomplete="off" placeholder="Search a food…">
+                <ul id="entry-food-listbox" class="combobox-list" role="listbox"
+                    aria-label="Foods" hidden></ul>
+              </div>
+              <p id="entry-macros" class="entry-macros" hidden></p>
               <p class="helper" id="food-empty-note" hidden>No foods yet — create one in the Foods tab.</p>
             </div>
             <div class="field field-sm">
@@ -371,10 +378,10 @@
         <section class="card" aria-labelledby="ring-title">
           <div class="hour-head">
             <h3 id="ring-title">Volume by muscle group</h3>
-            <a id="ring-download" class="btn-download" href="#" hidden>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
-              PNG
-            </a>
+            <button id="ring-card" class="btn-download" type="button" hidden>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
+              Card
+            </button>
           </div>
           <div id="volume-ring" class="ring-card"></div>
         </section>
@@ -617,5 +624,28 @@
   </main>
 
   <div id="toast" role="status" aria-live="polite"></div>
+
+  <!-- ============ SHARE CARD MODAL ============ -->
+  <div id="card-modal" class="card-modal" hidden>
+    <div class="card-modal-backdrop" id="card-modal-backdrop"></div>
+    <div class="card-modal-stage">
+      <p class="card-hint">Screenshot to share</p>
+      <button id="card-close" class="card-close" aria-label="Close card">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+      <div id="card-scale">
+        <div id="share-card" class="share-card">
+          <div class="share-brand">PR<span>FORM</span></div>
+          <div class="share-date" id="share-date"></div>
+          <h2 class="share-title" id="share-title"></h2>
+          <div class="share-side" id="share-side"></div>
+          <div class="share-sep"></div>
+          <div class="share-big" id="share-big"><span id="share-big-num"></span><span class="share-unit" id="share-unit"></span></div>
+          <div class="share-ring" id="share-ring"></div>
+          <ul class="share-legend" id="share-legend"></ul>
+        </div>
+      </div>
+    </div>
+  </div>
 </body>
 </html>

@@ -5,15 +5,8 @@ import tempfile
 from uuid import uuid4
 from pydantic import BaseModel
 from fastapi import APIRouter, File, HTTPException, Path, Query, UploadFile
-from fastapi.responses import Response
 
 import describe
-
-# the card renderer file name contains a dash, so it must be loaded via importlib
-_CARD_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "macrotrack-card.py")
-_card_spec = importlib.util.spec_from_file_location("macrotrack_card", _CARD_PATH)
-card_mod = importlib.util.module_from_spec(_card_spec)
-_card_spec.loader.exec_module(card_mod)
 
 # the business service file name contains a dash, so it must be loaded via importlib
 _BS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "macrotrack-business_service.py")
@@ -256,22 +249,3 @@ def remove_draft_item(draft_id:str):
 @router.post("/draft/commit", response_model=list[bs.day_entry], status_code=201)
 def commit_draft(payload:draft_commit):
     return bs.commit_draft(payload.date, payload.hour)
-
-@router.get("/days/{date}/card", include_in_schema=False)
-def day_hour_card(date:str = Path(pattern=_DATE_PATTERN), hour:str = Query(pattern=r"^\d{1,2}$")):
-    items = [e for e in bs.load_day(date) if int(e.hour) == int(hour)]
-    if not items:
-        raise HTTPException(status_code=404, detail=f"no entries at {hour}:00 for {date}")
-    totals = {"kcal": 0, "fat": 0, "protein": 0, "carbs": 0}
-    for e in items:
-        totals["kcal"] += e.food.kcal
-        totals["fat"] += e.food.fat
-        totals["protein"] += e.food.protein
-        totals["carbs"] += e.food.carbs
-    png = card_mod.render_hour_card(date, hour, totals)
-    filename = f"prform-{date}-{int(hour):02d}h.png"
-    return Response(
-        content=png,
-        media_type="image/png",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )

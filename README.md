@@ -91,7 +91,7 @@ Dates use the `DD-MM-YYYY` format everywhere (API and files).
 
 **MacroTrack** — `/foods` (CRUD), `/foods/barcode` (add by barcode number), `/foods/barcode/image` (add from barcode photo), `/foods/search-products` (Open Food Facts text search, offline fallback), `/meals` (CRUD), `/days/{date}` (entries, quick-add, add meal, summary), `/goals` (get/update macro targets), `/describe` (AI nutrition estimation), `/draft` (draft foods: CRUD, summary, commit to a day)
 
-**LiftTrack** — `/facilities` and `/exercises` (CRUD), `/workouts/{date}` (sets, summary), `/workouts/{date}/card` (workout ring share card), `/prs` (personal records)
+**LiftTrack** — `/facilities` and `/exercises` (CRUD), `/workouts/{date}` (sets, summary), `/prs` (personal records)
 
 **FitTrack** — `GET /fittrack/{date}` reads the local day summary, `POST /fittrack/{date}/refresh` performs a hard refresh from Google Health (the only path that calls the Google API)
 
