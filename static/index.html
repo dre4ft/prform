@@ -90,8 +90,8 @@
               <p class="helper" id="food-empty-note" hidden>No foods yet — create one in the Foods tab.</p>
             </div>
             <div class="field field-sm">
-              <label for="entry-portion">Portion (g)</label>
-              <input id="entry-portion" type="number" inputmode="numeric" min="1" value="100" required>
+              <label for="entry-portion" id="entry-portion-label">Portion (g)</label>
+              <input id="entry-portion" type="number" inputmode="decimal" step="any" min="1" value="100" required>
             </div>
             <div class="field field-sm">
               <label for="entry-hour">Hour</label>
@@ -189,6 +189,10 @@
           <div class="field span2">
             <label for="food-brand">Brand (optional)</label>
             <input id="food-brand">
+          </div>
+          <div class="field span2">
+            <label for="food-description">Description (optional)</label>
+            <input id="food-description" placeholder="e.g. fruit, féculent">
           </div>
           <div class="field">
             <label for="food-kcal">Kcal / 100g</label>
@@ -296,6 +300,10 @@
 
         <section class="card" aria-labelledby="food-list-title">
           <h3 id="food-list-title">Food database</h3>
+          <div class="field">
+            <label for="foods-search">Search</label>
+            <input id="foods-search" type="search" placeholder="Search by name, brand or description">
+          </div>
           <ul id="foods-list" class="list"></ul>
           <p id="foods-empty" class="empty" hidden>No foods found.</p>
         </section>
@@ -307,6 +315,10 @@
 
         <form id="meal-form" class="card">
           <h3>New meal</h3>
+          <div class="field">
+            <label for="meal-name">Name (optional)</label>
+            <input id="meal-name" placeholder="e.g. Petit-déjeuner">
+          </div>
           <div id="meal-rows"></div>
           <div class="meal-actions">
             <button type="button" id="meal-add-row" class="btn btn-ghost">
@@ -373,6 +385,11 @@
           </div>
         </div>
 
+        <div id="workout-name-row" class="workout-name-row" hidden>
+          <input id="workout-name" type="text" maxlength="80" placeholder="Name this workout…" aria-label="Workout name">
+          <button id="workout-name-save" class="btn btn-primary" type="button">Save</button>
+        </div>
+
         <div id="lift-summary" class="summary-grid" aria-live="polite"></div>
 
         <section class="card" aria-labelledby="ring-title">
@@ -414,6 +431,12 @@
             <div class="field field-sm">
               <label for="set-facility-filter">Facility</label>
               <select id="set-facility-filter">
+                <option value="">All</option>
+              </select>
+            </div>
+            <div class="field field-sm">
+              <label for="set-brand-filter">Brand</label>
+              <select id="set-brand-filter">
                 <option value="">All</option>
               </select>
             </div>
@@ -482,6 +505,10 @@
           <div class="field">
             <label for="ex-facility">Facility</label>
             <select id="ex-facility"></select>
+          </div>
+          <div class="field">
+            <label for="ex-brand">Brand</label>
+            <input id="ex-brand" placeholder="e.g. Technogym">
           </div>
           <div class="field">
             <label for="ex-weight-type">Weight type</label>
@@ -605,6 +632,14 @@
     <!-- ============ COACH ============ -->
     <section id="view-coach" class="view view-coach" hidden aria-labelledby="coach-title">
       <h2 id="coach-title">PRFORM Coach</h2>
+      <div class="chat-tools">
+        <button id="checkin-start" class="btn btn-primary" type="button">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+          Start check-in
+        </button>
+        <button id="checkin-end" class="btn btn-ghost" type="button" hidden>End check-in</button>
+      </div>
+      <p id="checkin-banner" class="checkin-banner" hidden></p>
       <div class="chat">
         <ul id="chat-messages" aria-live="polite"></ul>
         <div id="chat-preview"></div>

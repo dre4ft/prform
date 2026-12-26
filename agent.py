@@ -21,6 +21,11 @@ _ft_spec = importlib.util.spec_from_file_location("fittrack_tools", _FT_PATH)
 ft = importlib.util.module_from_spec(_ft_spec)
 _ft_spec.loader.exec_module(ft)
 
+_CT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "checkin-tools.py")
+_ct_spec = importlib.util.spec_from_file_location("checkin_tools", _CT_PATH)
+ct = importlib.util.module_from_spec(_ct_spec)
+_ct_spec.loader.exec_module(ct)
+
 
 def _execute_tool_call(tool_call) -> dict:
     """Dispatch the tool call to the right tools module."""
@@ -29,6 +34,8 @@ def _execute_tool_call(tool_call) -> dict:
         return lt.execute_tool_call(tool_call)
     if ft.knows_tool(name):
         return ft.execute_tool_call(tool_call)
+    if ct.knows_tool(name):
+        return ct.execute_tool_call(tool_call)
     return mt.execute_tool_call(tool_call)
 
 
@@ -52,9 +59,37 @@ def _default_system_prompt() -> str:
     )
 
 
+_MAX_HISTORY = 24 # messages kept between turns (system prompt excluded)
+
+
+def _strip_images(message: dict) -> dict:
+    """Remove image parts from a user message so the next turns don't resend
+    the base64 payloads (the text answer already used them)."""
+    content = message.get("content")
+    if not isinstance(content, list):
+        return message
+    text = " ".join(p.get("text", "") for p in content if p.get("type") == "text")
+    had_images = any(p.get("type") == "image_url" for p in content)
+    stripped = dict(message)
+    stripped["content"] = text + (" (photos)" if had_images else "")
+    return stripped
+
+
+def _trim_history(history: list[dict]) -> list[dict]:
+    """Cap the stored conversation; never start on a dangling tool result."""
+    history = [_strip_images(m) for m in history]
+    if len(history) <= _MAX_HISTORY:
+        return history
+    history = history[-_MAX_HISTORY:]
+    while history and history[0]["role"] not in ("user", "assistant"):
+        history.pop(0)
+    return history
+
+
 class Agent:
     """Agentic loop over the LLM: the model may call several tools (across multiple
-    turns) before producing its final answer."""
+    turns) before producing its final answer. The conversation is kept between
+    calls so each message continues the previous ones."""
 
     def __init__(self, model: str | None = None, tools: list[dict] | None = None,
                  system_prompt: str | None = None, max_iterations: int = 8,
@@ -63,54 +98,67 @@ class Agent:
         self.model = model or ai.default_model(provider)
         self.tools = tools or (mt.TOOLS + lt.TOOLS + ft.TOOLS)
         self.system_prompt = system_prompt or _default_system_prompt()
+        self._default_prompt = system_prompt is None
         self.max_iterations = max_iterations
+        self.conversation: list[dict] = []
+
+    def reset(self) -> None:
+        self.conversation = []
 
     def run(self, user_input: str, images: list[str] | None = None) -> dict:
-        """Run the agent on a user message (optionally with images for vision).
-        Returns {"answer", "messages", "tool_calls", "iterations"}."""
-        messages = [{"role": "system", "content": self.system_prompt}]
+        """Run the agent on a user message (optionally with images for vision),
+        continuing the stored conversation. Returns
+        {"answer", "messages", "tool_calls", "iterations"}."""
+        # the default prompt embeds today's date: recompute it on every call so
+        # a long-running server never answers with a stale date
+        prompt = _default_system_prompt() if self._default_prompt else self.system_prompt
+        history = [{"role": "system", "content": prompt}] + [
+            dict(m) for m in self.conversation
+        ]
         if images:
-            messages.append(ai.image_message(user_input, images))
+            history.append(ai.image_message(user_input, images))
         else:
-            messages.append({"role": "user", "content": user_input})
+            history.append({"role": "user", "content": user_input})
 
-        history = [dict(m) for m in messages]
         tool_calls_made: list[str] = []
-        for iteration in range(self.max_iterations):
-            response = ai.chat(history, model=self.model, tools=self.tools, provider=self.provider)
-            message = response["choices"][0]["message"]
-            assistant_msg = {"role": "assistant", "content": message.get("content") or ""}
-            tool_calls = message.get("tool_calls") or []
-            if tool_calls:
-                assistant_msg["tool_calls"] = tool_calls
-            history.append(assistant_msg)
+        try:
+            for iteration in range(self.max_iterations):
+                response = ai.chat(history, model=self.model, tools=self.tools, provider=self.provider)
+                message = response["choices"][0]["message"]
+                assistant_msg = {"role": "assistant", "content": message.get("content") or ""}
+                tool_calls = message.get("tool_calls") or []
+                if tool_calls:
+                    assistant_msg["tool_calls"] = tool_calls
+                history.append(assistant_msg)
 
-            if not tool_calls:
-                return {
-                    "answer": message.get("content") or "",
-                    "messages": history,
-                    "tool_calls": tool_calls_made,
-                    "iterations": iteration + 1,
-                }
+                if not tool_calls:
+                    return {
+                        "answer": message.get("content") or "",
+                        "messages": history,
+                        "tool_calls": tool_calls_made,
+                        "iterations": iteration + 1,
+                    }
 
-            for call in tool_calls:
-                tool_calls_made.append(call["function"]["name"])
-                tool_call = SimpleNamespace(
-                    id=call["id"],
-                    function=SimpleNamespace(
-                        name=call["function"]["name"],
-                        arguments=call["function"]["arguments"],
-                    ),
-                )
-                history.append(_execute_tool_call(tool_call))
+                for call in tool_calls:
+                    tool_calls_made.append(call["function"]["name"])
+                    tool_call = SimpleNamespace(
+                        id=call["id"],
+                        function=SimpleNamespace(
+                            name=call["function"]["name"],
+                            arguments=call["function"]["arguments"],
+                        ),
+                    )
+                    history.append(_execute_tool_call(tool_call))
 
-        return {
-            "answer": None,
-            "messages": history,
-            "tool_calls": tool_calls_made,
-            "iterations": self.max_iterations,
-            "warning": "max iterations reached before a final answer",
-        }
+            return {
+                "answer": None,
+                "messages": history,
+                "tool_calls": tool_calls_made,
+                "iterations": self.max_iterations,
+                "warning": "max iterations reached before a final answer",
+            }
+        finally:
+            self.conversation = _trim_history(history[1:])
 
 
 ##################################

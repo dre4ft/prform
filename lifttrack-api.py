@@ -25,12 +25,16 @@ class exercise_create(BaseModel):
     facility_id : str = ""
     weight_type : str = "plate"
     bias : str = "unknown"
+    brand : str = ""
 
 class set_create(BaseModel):
     exercise_id : str
     weight : float
     reps : int
     rir : int = 0 # reps in reserve, 0 = failure
+
+class workout_name_update(BaseModel):
+    name : str = ""
 
 
 ##################################
@@ -91,7 +95,7 @@ def list_exercises(query:str = Query(default="", description="filter by name or 
 @router.post("/exercises", response_model=bs.exercise, status_code=201)
 def create_exercise(payload:exercise_create):
     return bs.save_exercise(payload.name, payload.target, payload.facility_id,
-                            payload.weight_type, payload.bias)
+                            payload.weight_type, payload.bias, payload.brand)
 
 @router.get("/exercises/{exercise_id}", response_model=bs.exercise)
 def read_exercise(exercise_id:str):
@@ -100,7 +104,7 @@ def read_exercise(exercise_id:str):
 @router.put("/exercises/{exercise_id}", response_model=bs.exercise)
 def edit_exercise(exercise_id:str, payload:exercise_create):
     updated = bs.update_exercise(exercise_id, payload.name, payload.target, payload.facility_id,
-                                 payload.weight_type, payload.bias)
+                                 payload.weight_type, payload.bias, payload.brand)
     if updated is None:
         raise HTTPException(status_code=404, detail=f"exercise {exercise_id} not found")
     return updated
@@ -120,6 +124,12 @@ def read_workout(date:str = Path(pattern=_DATE_PATTERN)):
 
 @router.get("/workouts/{date}/summary", response_model=bs.workout_summary)
 def workout_summary(date:str = Path(pattern=_DATE_PATTERN)):
+    return bs.get_day_summary(date)
+
+@router.put("/workouts/{date}/name", response_model=bs.workout_summary)
+def name_workout(payload:workout_name_update, date:str = Path(pattern=_DATE_PATTERN)):
+    if not bs.set_workout_name(date, payload.name):
+        raise HTTPException(status_code=404, detail=f"no workout logged for {date}")
     return bs.get_day_summary(date)
 
 @router.get("/prs", response_model=list[bs.exercise_pr])

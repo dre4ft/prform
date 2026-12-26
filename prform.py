@@ -25,8 +25,20 @@ fittrack_router = importlib.util.module_from_spec(_fit_router_spec)
 _fit_router_spec.loader.exec_module(fittrack_router)
 
 import agent as agent_mod
+import checkin as checkin_mod
+
+# the check-in tools file name contains a dash, so it must be loaded via importlib
+_CHECKIN_TOOLS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "checkin-tools.py")
+_checkin_tools_spec = importlib.util.spec_from_file_location("checkin_tools", _CHECKIN_TOOLS_PATH)
+checkin_tools = importlib.util.module_from_spec(_checkin_tools_spec)
+_checkin_tools_spec.loader.exec_module(checkin_tools)
 
 _agent = agent_mod.Agent()
+
+# Long-Term Coach : conversation dédiée au check-in, avec le snapshot injecté
+# dans son prompt à chaque démarrage (aucun tool de lecture nécessaire)
+_checkin_agent = agent_mod.Agent(tools=agent_mod.mt.TOOLS + agent_mod.lt.TOOLS
+                                + agent_mod.ft.TOOLS + checkin_tools.TOOLS)
 
 ##################################
 #App
@@ -79,6 +91,40 @@ def agent_chat(message:str = Form(...), images:list[UploadFile] = File(default=[
         raise HTTPException(status_code=502, detail=str(e))
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
+
+@app.post("/checkin/start", include_in_schema=False)
+def checkin_start():
+    """Construit le snapshot N-1 -> aujourd'hui et démarre le Long-Term Coach
+    avec ce contexte préchargé."""
+    try:
+        context = checkin_mod.start_checkin()
+        _checkin_agent.reset()
+        _checkin_agent.system_prompt = checkin_mod.checkin_system_prompt(context)
+        result = _checkin_agent.run(
+            "Start the check-in: analyze the period from the injected context and "
+            "ask the user your first questions.")
+        return {
+            "answer": result["answer"],
+            "tool_calls": result["tool_calls"],
+            "context": context,
+        }
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+@app.post("/checkin/chat", include_in_schema=False)
+def checkin_chat(message:str = Form(...)):
+    try:
+        result = _checkin_agent.run(message)
+        return {
+            "answer": result["answer"],
+            "tool_calls": result["tool_calls"],
+        }
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+@app.get("/checkin/context", include_in_schema=False)
+def checkin_context():
+    return checkin_mod.active_context() or {}
 
 if __name__ == "__main__":
     import uvicorn

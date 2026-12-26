@@ -21,7 +21,7 @@ function parsePortion(p) {
 function round1(n) { return Math.round(n * 10) / 10; }
 const fmtNum = (n) => (Number.isInteger(n) ? String(n) : String(round1(n)));
 
-const state = { date: todayStr(), liftDate: todayStr(), fitDate: todayStr(), foods: [], meals: [], exercises: [], facilities: [], entryFoodId: null, workoutSummary: null };
+const state = { date: todayStr(), liftDate: todayStr(), fitDate: todayStr(), foods: [], meals: [], exercises: [], facilities: [], entryFoodId: null, entryMealId: null, workoutSummary: null };
 
 const ICONS = {
   trash: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
@@ -161,13 +161,15 @@ async function loadToday() {
   $("#date-input").value = toInputDate(state.date);
   $("#entry-hour").value ||= String(new Date().getHours());
   try {
-    const [summary, entries, foods, draft] = await Promise.all([
+    const [summary, entries, foods, meals, draft] = await Promise.all([
       api(`/days/${state.date}/summary`),
       api(`/days/${state.date}`),
       api("/foods"),
+      api("/meals"),
       api(`/draft?date=${state.date}`),
     ]);
     state.foods = foods;
+    state.meals = meals;
     syncEntryFoodField();
     renderSummary(summary);
     renderEntries(entries);
@@ -262,76 +264,129 @@ async function deleteEntry(id) {
   }
 }
 
+function entrySelection() {
+  if (state.entryFoodId) {
+    const food = state.foods.find((f) => f.id === state.entryFoodId);
+    if (food) return { kind: "food", food };
+  }
+  if (state.entryMealId) {
+    const meal = state.meals.find((m) => m.id === state.entryMealId);
+    if (meal) return { kind: "meal", meal };
+  }
+  return null;
+}
+
 function syncEntryFoodField() {
-  const food = state.foods.find((f) => f.id === state.entryFoodId);
-  if (!food) {
+  const sel = entrySelection();
+  if (!sel) {
     state.entryFoodId = null;
+    state.entryMealId = null;
     $("#entry-food").value = "";
   } else {
-    $("#entry-food").value = food.name;
+    $("#entry-food").value = sel.kind === "food" ? sel.food.name : (sel.meal.name || "Meal");
   }
   const none = state.foods.length === 0;
-  $("#entry-submit").disabled = none || !state.entryFoodId;
+  $("#entry-submit").disabled = !sel;
+  $("#entry-draft").disabled = !sel || sel.kind === "meal";
   $("#food-empty-note").hidden = !none;
   renderEntryMacros();
+}
+
+function mealMacros(meal, mult) {
+  const t = { kcal: 0, fat: 0, protein: 0, carbs: 0 };
+  for (const p of meal.foods) {
+    const m = parsePortion(p.portion_size) * mult;
+    t.kcal += p.food.kcal * m;
+    t.fat += p.food.fat * m;
+    t.protein += p.food.protein * m;
+    t.carbs += p.food.carbs * m;
+  }
+  return t;
 }
 
 function renderEntryMacros() {
   const box = $("#entry-macros");
   if (!box) return;
-  const food = state.foods.find((f) => f.id === state.entryFoodId);
+  const sel = entrySelection();
   const portion = parseFloat($("#entry-portion").value);
-  if (!food || !Number.isFinite(portion) || portion <= 0) {
+  if (!sel || !Number.isFinite(portion) || portion <= 0) {
     box.hidden = true;
     return;
   }
-  const m = portion / 100;
+  let t, label;
+  if (sel.kind === "food") {
+    const m = portion / 100;
+    t = { kcal: sel.food.kcal * m, fat: sel.food.fat * m, protein: sel.food.protein * m, carbs: sel.food.carbs * m };
+    label = `${fmtNum(portion)} g : `;
+  } else {
+    t = mealMacros(sel.meal, portion);
+    label = `×${fmtNum(portion)} : `;
+  }
   box.hidden = false;
   box.replaceChildren(
-    h("span", { class: "draft-label" }, `${fmtNum(portion)} g : `),
-    h("span", {}, `${fmtNum(round1(food.kcal * m))} kcal`),
+    h("span", { class: "draft-label" }, label),
+    h("span", {}, `${fmtNum(round1(t.kcal))} kcal`),
     " · ",
-    h("span", { class: "text-protein" }, `P ${fmtNum(round1(food.protein * m))}`),
+    h("span", { class: "text-protein" }, `P ${fmtNum(round1(t.protein))}`),
     " · ",
-    h("span", { class: "text-carbs" }, `C ${fmtNum(round1(food.carbs * m))}`),
+    h("span", { class: "text-carbs" }, `C ${fmtNum(round1(t.carbs))}`),
     " · ",
-    h("span", { class: "text-fat" }, `F ${fmtNum(round1(food.fat * m))}`),
+    h("span", { class: "text-fat" }, `F ${fmtNum(round1(t.fat))}`),
   );
 }
 
 $("#entry-portion").addEventListener("input", renderEntryMacros);
 
-/* ---------- food combobox (search + suggestions) ---------- */
+/* ---------- entry combobox (foods + meals search) ---------- */
 
 let entryFoodActive = -1;
+let entrySuggestionItems = [];
 
-function foodMatches(query) {
+function entryMatches(query) {
   const q = query.trim().toLowerCase();
-  return state.foods
-    .filter((f) => !q || f.name.toLowerCase().includes(q) || f.brand.toLowerCase().includes(q))
-    .slice()
-    .sort((a, b) => a.name.localeCompare(b.name));
+  const foods = state.foods
+    .filter((f) => !q || f.name.toLowerCase().includes(q) || f.brand.toLowerCase().includes(q)
+      || (f.description || "").toLowerCase().includes(q))
+    .map((f) => ({
+      kind: "food", id: f.id,
+      name: f.name + (f.brand ? ` — ${f.brand}` : ""),
+      meta: `${f.kcal} kcal/100g`,
+      sort: f.name.toLowerCase(),
+    }));
+  const meals = state.meals
+    .filter((m) => {
+      const n = (m.name || "").toLowerCase();
+      return !q || n.includes(q) || m.foods.some((p) => p.food.name.toLowerCase().includes(q));
+    })
+    .map((m) => ({
+      kind: "meal", id: m.id,
+      name: m.name || "Meal",
+      meta: `${m.foods.length} food(s)`,
+      sort: (m.name || "meal").toLowerCase(),
+    }));
+  return [...foods, ...meals].sort((a, b) => a.sort.localeCompare(b.sort));
 }
 
-function renderFoodSuggestions() {
+function renderEntrySuggestions() {
   const list = $("#entry-food-listbox");
   if (!list) return;
-  const items = foodMatches($("#entry-food").value).slice(0, 10);
+  entrySuggestionItems = entryMatches($("#entry-food").value).slice(0, 20);
   entryFoodActive = -1;
   $("#entry-food").removeAttribute("aria-activedescendant");
-  list.hidden = items.length === 0;
+  list.hidden = entrySuggestionItems.length === 0;
   $("#entry-food").setAttribute("aria-expanded", String(!list.hidden));
-  list.replaceChildren(...items.map((f) =>
-    h("li", {
-      class: "combobox-option",
+  list.replaceChildren(...entrySuggestionItems.map((it, i) => {
+    const selected = it.kind === "food" ? it.id === state.entryFoodId : it.id === state.entryMealId;
+    return h("li", {
+      class: "combobox-option" + (it.kind === "meal" ? " meal" : ""),
       role: "option",
-      id: "entry-food-opt-" + f.id,
-      "aria-selected": String(f.id === state.entryFoodId),
-      onMousedown: (ev) => { ev.preventDefault(); selectEntryFood(f); },
+      id: "entry-opt-" + i,
+      "aria-selected": String(selected),
+      onMousedown: (ev) => { ev.preventDefault(); selectEntryItem(it); },
     },
-      h("span", {}, f.name + (f.brand ? ` — ${f.brand}` : "")),
-      h("span", { class: "cb-meta" }, `${f.kcal} kcal/100g`)
-    )));
+      h("span", {}, it.name),
+      h("span", { class: "cb-meta" }, it.meta));
+  }));
 }
 
 function setEntryFoodActive(index) {
@@ -356,23 +411,32 @@ function closeFoodSuggestions() {
   setEntryFoodActive(-1);
 }
 
-function selectEntryFood(f) {
-  state.entryFoodId = f.id;
-  $("#entry-food").value = f.name;
+function selectEntryItem(it) {
+  const prevKind = state.entryFoodId ? "food" : state.entryMealId ? "meal" : null;
+  state.entryFoodId = it.kind === "food" ? it.id : null;
+  state.entryMealId = it.kind === "meal" ? it.id : null;
+  $("#entry-food").value = it.name;
+  if (prevKind !== it.kind) {
+    $("#entry-portion").value = it.kind === "food" ? 100 : 1;
+    $("#entry-portion").min = it.kind === "food" ? "1" : "0.1";
+    $("#entry-portion-label").textContent = it.kind === "food" ? "Portion (g)" : "Portion (×)";
+  }
   closeFoodSuggestions();
   syncEntryFoodField();
 }
 
 $("#entry-food").addEventListener("input", () => {
   state.entryFoodId = null;
+  state.entryMealId = null;
   $("#entry-submit").disabled = true;
+  $("#entry-draft").disabled = true;
   renderEntryMacros();
-  renderFoodSuggestions();
+  renderEntrySuggestions();
 });
 
 $("#entry-food").addEventListener("focus", () => {
-  if (state.entryFoodId) $("#entry-food").select();
-  renderFoodSuggestions();
+  if (entrySelection()) $("#entry-food").select();
+  renderEntrySuggestions();
 });
 
 $("#entry-food").addEventListener("blur", closeFoodSuggestions);
@@ -387,11 +451,10 @@ $("#entry-food").addEventListener("keydown", (ev) => {
     ev.preventDefault();
     setEntryFoodActive(entryFoodActive < 0 ? list.children.length - 1 : entryFoodActive - 1);
   } else if (ev.key === "Enter") {
-    const active = list.children[entryFoodActive];
-    if (active) {
+    const it = entrySuggestionItems[entryFoodActive];
+    if (it) {
       ev.preventDefault();
-      const f = state.foods.find((x) => x.id === active.id.replace("entry-food-opt-", ""));
-      if (f) selectEntryFood(f);
+      selectEntryItem(it);
     }
   } else if (ev.key === "Escape") {
     closeFoodSuggestions();
@@ -400,24 +463,30 @@ $("#entry-food").addEventListener("keydown", (ev) => {
 
 $("#entry-form").addEventListener("submit", (ev) => {
   ev.preventDefault();
-  const food = state.foods.find((f) => f.id === state.entryFoodId);
-  if (!food) { toast("Select a food", "error"); return; }
-  const body = {
-    food_id: food.id,
-    portion_size: $("#entry-portion").value,
-  };
+  const sel = entrySelection();
+  if (!sel) { toast("Select a food or a meal", "error"); return; }
   const hour = $("#entry-hour").value;
+  const portion = $("#entry-portion").value;
   run($("#entry-submit"), async () => {
-    await api(`/days/${state.date}/entries?hour=${hour}`, { method: "POST", body: JSON.stringify(body) });
-    toast("Food logged");
-    $("#entry-portion").value = 100;
+    if (sel.kind === "food") {
+      await api(`/days/${state.date}/entries?hour=${hour}`, {
+        method: "POST",
+        body: JSON.stringify({ food_id: sel.food.id, portion_size: portion }),
+      });
+      toast("Food logged");
+    } else {
+      await api(`/days/${state.date}/meals/${sel.meal.id}?hour=${hour}&portion=${encodeURIComponent(portion)}`, { method: "POST" });
+      toast("Meal logged");
+    }
+    $("#entry-portion").value = sel.kind === "food" ? 100 : 1;
     await loadToday();
   });
 });
 
 $("#entry-draft").addEventListener("click", async () => {
-  const food = state.foods.find((f) => f.id === state.entryFoodId);
-  if (!food) { toast("Select a food", "error"); return; }
+  const sel = entrySelection();
+  if (!sel || sel.kind !== "food") { toast("Select a food", "error"); return; }
+  const food = sel.food;
   await run($("#entry-draft"), async () => {
     await api("/draft", { method: "POST", body: JSON.stringify({
       name: food.name,
@@ -696,14 +765,17 @@ async function loadFoods() {
 function renderFoods(query = "") {
   const q = query.trim().toLowerCase();
   const foods = state.foods.filter((f) =>
-    !q || f.name.toLowerCase().includes(q) || f.brand.toLowerCase().includes(q));
+    !q || f.name.toLowerCase().includes(q) || f.brand.toLowerCase().includes(q)
+    || (f.description || "").toLowerCase().includes(q));
   $("#foods-empty").hidden = foods.length > 0;
   $("#foods-list").replaceChildren(...foods
     .slice().sort((a, b) => a.name.localeCompare(b.name))
     .map((f) => h("li", {},
       h("div", { class: "main" },
         h("strong", {}, f.name + (f.brand ? ` — ${f.brand}` : "")),
-        h("span", { class: "meta" }, `${f.kcal} kcal · P ${f.protein} · C ${f.carbs} · F ${f.fat} (per 100g)`)),
+        h("span", { class: "meta" },
+          `${f.kcal} kcal · P ${f.protein} · C ${f.carbs} · F ${f.fat} (per 100g)`
+          + (f.description ? ` · ${f.description}` : ""))),
       h("button", {
         class: "icon-btn",
         "aria-label": `Edit food ${f.name}`,
@@ -716,6 +788,8 @@ function renderFoods(query = "") {
       }, h("span", { html: ICONS.trash }))
     )));
 }
+
+$("#foods-search").addEventListener("input", (ev) => renderFoods(ev.target.value));
 
 async function deleteFood(id, name) {
   if (!confirm(`Delete food "${name}"?`)) return;
@@ -736,6 +810,7 @@ function startEditFood(id) {
   editingFoodId = id;
   $("#food-name").value = f.name;
   $("#food-brand").value = f.brand;
+  $("#food-description").value = f.description || "";
   $("#food-kcal").value = f.kcal;
   $("#food-fat").value = f.fat;
   $("#food-protein").value = f.protein;
@@ -772,6 +847,7 @@ $("#food-form").addEventListener("submit", (ev) => {
   const body = {
     name: $("#food-name").value,
     brand: $("#food-brand").value,
+    description: $("#food-description").value.trim(),
     kcal: Number($("#food-kcal").value),
     fat: Number($("#food-fat").value),
     protein: Number($("#food-protein").value),
@@ -909,10 +985,14 @@ function renderMeals(meals) {
   $("#meals-list").replaceChildren(...meals.map((m) => {
     const totals = mealTotals(m);
     const content = m.foods.map((p) => `${p.food.name} ${p.portion_size} g`).join(" + ");
+    const title = m.name || content;
+    const label = m.name || "Meal";
     return h("li", {},
       h("div", { class: "main" },
-        h("strong", {}, content),
-        h("span", { class: "meta" }, `P ${totals.protein} · C ${totals.carbs} · F ${totals.fat}`)),
+        h("strong", {}, title),
+        h("span", { class: "meta" },
+          m.name ? `${content} · P ${totals.protein} · C ${totals.carbs} · F ${totals.fat}`
+                  : `P ${totals.protein} · C ${totals.carbs} · F ${totals.fat}`)),
       h("span", { class: "meal-totals" }, `${totals.kcal} kcal`),
       h("button", {
         class: "btn btn-ghost",
@@ -920,13 +1000,13 @@ function renderMeals(meals) {
       }, "Log to " + state.date),
       h("button", {
         class: "icon-btn",
-        "aria-label": `Edit meal ${content}`,
+        "aria-label": `Edit meal ${label}`,
         onClick: () => startEditMeal(m.id),
       }, h("span", { html: ICONS.pencil })),
       h("button", {
         class: "icon-btn destructive",
-        "aria-label": `Delete meal ${content}`,
-        onClick: () => deleteMeal(m.id, content),
+        "aria-label": `Delete meal ${label}`,
+        onClick: () => deleteMeal(m.id, label),
       }, h("span", { html: ICONS.trash }))
     );
   }));
@@ -960,6 +1040,7 @@ function startEditMeal(id) {
   const m = state.meals.find((x) => x.id === id);
   if (!m) return;
   editingMealId = id;
+  $("#meal-name").value = m.name || "";
   $("#meal-rows").replaceChildren(...m.foods.map((p) => mealRow(p.food.id, p.portion_size)));
   $("#meal-submit").textContent = "Save changes";
   $("#meal-cancel").hidden = false;
@@ -968,6 +1049,7 @@ function startEditMeal(id) {
 
 function resetMealForm() {
   editingMealId = null;
+  $("#meal-name").value = "";
   $("#meal-rows").replaceChildren(mealRow());
   $("#meal-submit").textContent = "Save meal";
   $("#meal-cancel").hidden = true;
@@ -982,12 +1064,13 @@ $("#meal-form").addEventListener("submit", (ev) => {
     portion_size: row.querySelector(".meal-portion").value,
   }));
   if (foods.length === 0) { toast("Add at least one food", "error"); return; }
+  const body = { name: $("#meal-name").value.trim(), foods };
   run($("#meal-submit"), async () => {
     if (editingMealId) {
-      await api(`/meals/${editingMealId}`, { method: "PUT", body: JSON.stringify({ foods }) });
+      await api(`/meals/${editingMealId}`, { method: "PUT", body: JSON.stringify(body) });
       toast("Meal updated");
     } else {
-      await api("/meals", { method: "POST", body: JSON.stringify({ foods }) });
+      await api("/meals", { method: "POST", body: JSON.stringify(body) });
       toast("Meal saved");
     }
     resetMealForm();
@@ -1027,6 +1110,33 @@ $("#goals-form").addEventListener("submit", (ev) => {
 
 const chatFiles = [];
 let chatBusy = false;
+let checkinActive = false;
+
+$("#checkin-start")?.addEventListener("click", async () => {
+  await run($("#checkin-start"), async () => {
+    const res = await fetch("/checkin/start", { method: "POST" });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) throw new Error((data && data.detail) || `Check-in failed (${res.status})`);
+    checkinActive = true;
+    $("#checkin-start").hidden = true;
+    $("#checkin-end").hidden = false;
+    const p = data.context && data.context.checkin_context
+      ? data.context.checkin_context.period : null;
+    $("#checkin-banner").textContent = p
+      ? `Check-in in progress — period ${p.start_date} → ${p.end_date}`
+      : "Check-in in progress";
+    $("#checkin-banner").hidden = false;
+    appendChat("agent", data.answer || "(no answer)", { tools: data.tool_calls });
+  });
+});
+
+$("#checkin-end")?.addEventListener("click", () => {
+  checkinActive = false;
+  $("#checkin-start").hidden = false;
+  $("#checkin-end").hidden = true;
+  $("#checkin-banner").hidden = true;
+  appendChat("agent", "Check-in ended. I'm still here for daily follow-up.");
+});
 
 function scrollChat() {
   const list = $("#chat-messages");
@@ -1099,7 +1209,7 @@ $("#chat-form").addEventListener("submit", (ev) => {
   body.append("message", text || "Describe these photos.");
   for (const file of images) body.append("images", file);
 
-  fetch("/agent/chat", { method: "POST", body: body })
+  fetch(checkinActive ? "/checkin/chat" : "/agent/chat", { method: "POST", body: body })
     .then(async (res) => {
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error((data && data.detail) || `Agent error (${res.status})`);
@@ -1142,7 +1252,9 @@ async function loadWorkout() {
     state.facilities = facilities;
     state.workoutSummary = summary;
     populateSetFacilityFilter();
+    populateBrandFilter();
     populateSetExerciseSelect();
+    renderWorkoutName(summary);
     renderLiftSummary(summary);
     renderVolumeRing(summary);
     renderSets(sets);
@@ -1154,8 +1266,23 @@ async function loadWorkout() {
 function filteredExercises() {
   const group = $("#set-target-filter").value;
   const facility = $("#set-facility-filter").value;
+  const brand = $("#set-brand-filter").value;
   return state.exercises.filter((x) =>
-    (!group || x.target === group) && (!facility || x.facility_id === facility));
+    (!group || x.target === group) && (!facility || x.facility_id === facility)
+    && (!brand || x.brand === brand));
+}
+
+function populateBrandFilter() {
+  const select = $("#set-brand-filter");
+  if (!select) return;
+  const prev = select.value;
+  const brands = [...new Set(state.exercises.map((x) => (x.brand || "").trim()).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b));
+  select.replaceChildren(
+    h("option", { value: "" }, "All"),
+    ...brands.map((b) => h("option", { value: b }, b))
+  );
+  if (prev && brands.includes(prev)) select.value = prev;
 }
 
 function populateSetFacilityFilter() {
@@ -1185,6 +1312,35 @@ function populateSetExerciseSelect() {
 
 $("#set-target-filter").addEventListener("change", populateSetExerciseSelect);
 $("#set-facility-filter").addEventListener("change", populateSetExerciseSelect);
+$("#set-brand-filter")?.addEventListener("change", populateSetExerciseSelect);
+
+function renderWorkoutName(summary) {
+  const row = $("#workout-name-row");
+  if (!row) return;
+  // a workout can only be named once at least one set is logged
+  row.hidden = summary.sets === 0;
+  $("#workout-name").value = summary.name || "";
+}
+
+$("#workout-name-save")?.addEventListener("click", async () => {
+  await run($("#workout-name-save"), async () => {
+    const name = $("#workout-name").value.trim();
+    const summary = await liftApi(`/workouts/${state.liftDate}/name`, {
+      method: "PUT",
+      body: JSON.stringify({ name }),
+    });
+    toast("Workout name saved");
+    state.workoutSummary = summary;
+    $("#workout-name").value = summary.name || "";
+  });
+});
+
+$("#workout-name")?.addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter") {
+    ev.preventDefault();
+    $("#workout-name-save").click();
+  }
+});
 
 function renderLiftSummary(s) {
   const cards = [
@@ -1377,6 +1533,7 @@ async function loadExercises() {
     state.exercises = exercises;
     state.facilities = facilities;
     populateSetExerciseSelect();
+    populateBrandFilter();
     populateFacilitySelect();
     renderExercises($("#ex-search").value);
   } catch (e) {
@@ -1403,7 +1560,7 @@ function renderExercises(query) {
   $("#exercises-list").replaceChildren(...items
     .slice().sort((a, b) => a.name.localeCompare(b.name))
     .map((x) => {
-      const details = [x.weight_type, x.bias !== "unknown" ? x.bias : "", facilityName(x.facility_id)]
+      const details = [x.weight_type, x.bias !== "unknown" ? x.bias : "", x.brand, facilityName(x.facility_id)]
         .filter(Boolean).join(" · ");
       return h("li", {},
         h("div", { class: "main" },
@@ -1445,6 +1602,7 @@ function startEditExercise(id) {
   $("#ex-facility").value = x.facility_id;
   $("#ex-weight-type").value = x.weight_type;
   $("#ex-bias").value = x.bias;
+  $("#ex-brand").value = x.brand || "";
   $("#ex-submit").textContent = "Save changes";
   $("#ex-cancel").hidden = false;
   $("#exercise-form").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1469,6 +1627,7 @@ $("#exercise-form").addEventListener("submit", (ev) => {
     facility_id: $("#ex-facility").value,
     weight_type: $("#ex-weight-type").value,
     bias: $("#ex-bias").value,
+    brand: $("#ex-brand").value.trim(),
   };
   run($("#ex-submit"), async () => {
     if (editingExerciseId) {
@@ -1597,15 +1756,16 @@ function prCell(record, kind) {
 
 function renderPRs(prs) {
   $("#prs-empty").hidden = prs.length > 0;
-  $("#prs-body").replaceChildren(...prs.map((p) =>
-    h("tr", {},
+  $("#prs-body").replaceChildren(...prs.map((p) => {
+    const context = [p.facility, p.brand, p.target].filter(Boolean).join(" · ");
+    return h("tr", {},
       h("td", { class: "pr-name" },
         h("strong", {}, p.name),
-        p.target ? h("span", { class: "pr-date" }, p.target) : null),
+        context ? h("span", { class: "pr-date" }, context) : null),
       prCell(p.pr_volume, "volume"),
       prCell(p.pr_weight, "weight")
-    )
-  ));
+    );
+  }));
 }
 
 /* ---------- share card modal ---------- */

@@ -68,6 +68,7 @@ TOOLS = [
             "facility_id": {"type": "string", "description": "Id of the facility where it is performed, optional"},
             "weight_type": {"type": "string", "description": "plate or stack"},
             "bias": {"type": "string", "description": "Muscle length bias: unknown, lengthen, shorten or mid"},
+            "brand": {"type": "string", "description": "Equipment brand of the machine (e.g. Technogym), free text, optional"},
         },
         required=["name"]),
     _fn("update_exercise",
@@ -79,6 +80,7 @@ TOOLS = [
             "facility_id": {"type": "string", "description": "Facility id, optional"},
             "weight_type": {"type": "string", "description": "plate or stack"},
             "bias": {"type": "string", "description": "unknown, lengthen, shorten or mid"},
+            "brand": {"type": "string", "description": "Equipment brand of the machine, free text, optional"},
         },
         required=["exercise_id", "name"]),
     _fn("delete_exercise",
@@ -103,11 +105,11 @@ TOOLS = [
         },
         required=["date", "set_id"]),
     _fn("get_workout",
-        "Get all logged sets for a day.",
+        "Get the name and all logged sets of a day's workout.",
         {"date": {"type": "string", "description": _DATE_HELP}},
         required=["date"]),
     _fn("get_workout_summary",
-        "Get the workout summary of a day: number of sets, total volume and per-exercise breakdown.",
+        "Get the workout summary of a day: name, number of sets, total volume and per-exercise breakdown.",
         {"date": {"type": "string", "description": _DATE_HELP}},
         required=["date"]),
     _fn("list_tracked_workout_days",
@@ -179,6 +181,7 @@ def _handle_create_exercise(args):
         facility_id=str(args.get("facility_id", "")),
         weight_type=str(args.get("weight_type", "plate")),
         bias=str(args.get("bias", "unknown")),
+        brand=str(args.get("brand", "")),
     ))}
 
 def _handle_update_exercise(args):
@@ -189,6 +192,7 @@ def _handle_update_exercise(args):
         facility_id=str(args.get("facility_id", "")),
         weight_type=str(args.get("weight_type", "plate")),
         bias=str(args.get("bias", "unknown")),
+        brand=str(args.get("brand", "")),
     )
     if updated is None:
         raise ValueError(f"exercise {args['exercise_id']} not found")
@@ -211,7 +215,9 @@ def _handle_remove_set(args):
     return {"removed": bs.remove_set(str(args["date"]), str(args["set_id"]))}
 
 def _handle_get_workout(args):
-    return {"sets": _dump(bs.load_workout(str(args["date"])))}
+    date = str(args["date"])
+    return {"date": date, "name": bs.load_workout_name(date),
+            "sets": _dump(bs.load_workout(date))}
 
 def _handle_get_workout_summary(args):
     return _dump(bs.get_day_summary(str(args["date"])))

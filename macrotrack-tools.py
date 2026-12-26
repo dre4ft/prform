@@ -35,14 +35,15 @@ _PORTION_HELP = "Portion in grams; macros are scaled by portion / 100"
 
 TOOLS = [
     _fn("search_foods",
-        "Search the food database by name or brand. Returns foods with their macros per 100g. An empty query returns all foods.",
-        {"query": {"type": "string", "description": "Search term matched against food name or brand"}},
+        "Search the food database by name, brand or description. Returns foods with their macros per 100g. An empty query returns all foods.",
+        {"query": {"type": "string", "description": "Search term matched against food name, brand or description"}},
         required=["query"]),
     _fn("create_food",
         "Add a new food to the database. All macro values are per 100g.",
         {
             "name": {"type": "string", "description": "Name of the food"},
             "brand": {"type": "string", "description": "Brand of the food, optional"},
+            "description": {"type": "string", "description": "Free descriptors (e.g. fruit, féculent), optional and filterable"},
             "kcal": {"type": "integer", "description": "Calories per 100g"},
             "fat": {"type": "integer", "description": "Fat in grams per 100g"},
             "protein": {"type": "integer", "description": "Protein in grams per 100g"},
@@ -59,6 +60,7 @@ TOOLS = [
             "food_id": {"type": "string", "description": "Id of the food to update"},
             "name": {"type": "string", "description": "New name of the food"},
             "brand": {"type": "string", "description": "New brand of the food, optional"},
+            "description": {"type": "string", "description": "New free descriptors (e.g. fruit, féculent), optional"},
             "kcal": {"type": "integer", "description": "Calories per 100g"},
             "fat": {"type": "integer", "description": "Fat in grams per 100g"},
             "protein": {"type": "integer", "description": "Protein in grams per 100g"},
@@ -85,7 +87,8 @@ TOOLS = [
         {}),
     _fn("create_meal",
         "Create a saved meal from a list of foods and portion sizes in grams.",
-        {"foods": {
+        {"name": {"type": "string", "description": "Name of the meal, optional"},
+         "foods": {
             "type": "array",
             "description": "Foods composing the meal",
             "items": {
@@ -104,9 +107,10 @@ TOOLS = [
         {"meal_id": {"type": "string", "description": "Id of the meal"}},
         required=["meal_id"]),
     _fn("update_meal",
-        "Replace the foods of an existing meal.",
+        "Replace the name and/or foods of an existing meal.",
         {
             "meal_id": {"type": "string", "description": "Id of the meal to update"},
+            "name": {"type": "string", "description": "New name of the meal, optional"},
             "foods": {
                 "type": "array",
                 "description": "New foods composing the meal",
@@ -136,10 +140,12 @@ TOOLS = [
         },
         required=["date", "food_id", "portion_size"]),
     _fn("log_meal",
-        "Log every food of a saved meal to a day's tracking.",
+        "Log every food of a saved meal to a day's tracking, optionally scaled by a "
+        "meal portion (1 = whole meal, 2 = double, 0.5 = half).",
         {
             "date": {"type": "string", "description": _DATE_HELP},
             "meal_id": {"type": "string", "description": "Id of the meal to log"},
+            "portion": {"type": "number", "description": "Meal portion multiplier, default 1"},
             "hour": {"type": "string", "description": _HOUR_HELP},
         },
         required=["date", "meal_id"]),
@@ -218,6 +224,7 @@ def _handle_create_food(args):
     return {"food": _dump(bs.save_food(
         name=str(args["name"]),
         brand=str(args.get("brand", "")),
+        description=str(args.get("description", "")),
         kcal=int(args["kcal"]),
         fat=int(args["fat"]),
         protein=int(args["protein"]),
@@ -232,6 +239,7 @@ def _handle_update_food(args):
         food_id=str(args["food_id"]),
         name=str(args["name"]),
         brand=str(args.get("brand", "")),
+        description=str(args.get("description", "")),
         kcal=int(args["kcal"]),
         fat=int(args["fat"]),
         protein=int(args["protein"]),
@@ -259,7 +267,7 @@ def _handle_list_meals(args):
     return {"meals": [bs.meal(**d).model_dump() for d in bs.load_meals().values()]}
 
 def _handle_create_meal(args):
-    return {"meal": _dump(bs.save_meal(_portions(args["foods"])))}
+    return {"meal": _dump(bs.save_meal(str(args.get("name", "")), _portions(args["foods"])))}
 
 def _handle_get_meal(args):
     target = bs.get_meal(str(args["meal_id"]))
@@ -268,7 +276,7 @@ def _handle_get_meal(args):
     return {"meal": _dump(target)}
 
 def _handle_update_meal(args):
-    updated = bs.update_meal(str(args["meal_id"]), _portions(args["foods"]))
+    updated = bs.update_meal(str(args["meal_id"]), str(args.get("name", "")), _portions(args["foods"]))
     if updated is None:
         raise ValueError(f"meal {args['meal_id']} not found")
     return {"meal": _dump(updated)}
@@ -284,7 +292,9 @@ def _handle_log_food(args):
 def _handle_log_meal(args):
     if bs.get_meal(str(args["meal_id"])) is None:
         raise ValueError(f"meal {args['meal_id']} not found")
-    return {"entries": _dump(bs.add_meal(str(args["meal_id"]), str(args["date"]), str(args.get("hour", "12"))))}
+    return {"entries": _dump(bs.add_meal(str(args["meal_id"]), str(args["date"]),
+                                         str(args.get("hour", "12")),
+                                         float(args.get("portion", 1))))}
 
 def _handle_log_quick_add(args):
     quick = bs.quick_add(

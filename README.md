@@ -55,6 +55,8 @@ Interactive API docs (Swagger UI) are available at `/docs`.
 prform.py                      # app entry point (FastAPI, static serving, agent endpoint)
 agent.py                       # Coach agent (tool-calling loop, system prompt)
 ai_service.py                  # AI provider abstraction (LM Studio / DeepSeek)
+checkin.py                     # Check-in Context Builder (snapshot N-1 → aujourd'hui), journal, roadmap
+checkin-tools.py               # Long-Term Coach action tools (update_roadmap, save_checkin)
 macrotrack-api.py              # MacroTrack routes
 macrotrack-business_service.py # MacroTrack logic (foods, meals, days, goals, Open Food Facts)
 macrotrack-tools.py            # Coach tools for nutrition
@@ -98,6 +100,8 @@ Dates use the `DD-MM-YYYY` format everywhere (API and files).
 **Google Health setup** — requires a `client_secret*.json` at the project root and a test-user Google account (the `googlehealth.*` scopes are restricted). Authentication is handled automatically: when Sync is pressed without valid tokens, the app opens the Google consent page in a new tab, exchanges the code on the root route and resumes the sync. Access tokens are refreshed before expiry (60 s margin) on every hard refresh. CLI fallback: `python ghealth.py auth`, then `python ghealth.py sync [--days N]`.
 
 **Coach** — `POST /agent/chat` with a message and optional images
+
+**Check-in (Long-Term Coach)** — `POST /checkin/start` builds the full data snapshot (previous check-in, roadmap, nutrition, training, health from N-1 to today) and injects it directly into the coach's prompt, so no read tool is needed for the initial analysis. `POST /checkin/chat` continues the check-in conversation; `GET /checkin/context` exposes the active snapshot. The coach saves the check-in to `checkin/journal.json` (snapshot included for traceability) and updates the roadmap in `goals.json`.
 
 ## Frontend
 

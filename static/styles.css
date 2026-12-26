@@ -313,6 +313,23 @@ button:focus-visible, a:focus-visible {
 
 .form-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
 
+.workout-name-row { display: flex; gap: 8px; margin-bottom: 14px; }
+.workout-name-row input { flex: 1; max-width: 420px; }
+
+/* ---------- Check-in ---------- */
+
+.chat-tools { display: flex; gap: 8px; margin-bottom: 10px; }
+.checkin-banner {
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--color-border);
+  border-left: 3px solid var(--color-primary);
+  border-radius: 6px;
+  color: var(--color-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
 .combobox { position: relative; }
 .combobox-list {
   position: absolute;
@@ -343,6 +360,7 @@ button:focus-visible, a:focus-visible {
 .combobox-option.active { background: var(--color-surface-2); }
 .combobox-option[aria-selected="true"] { color: var(--color-primary); }
 .combobox-option .cb-meta { color: var(--color-muted); font-size: 13px; }
+.combobox-option.meal > span:first-child { color: var(--color-primary); }
 .form-row .grow { flex: 1 1 220px; }
 .form-row .field-sm { flex: 0 0 110px; }
 

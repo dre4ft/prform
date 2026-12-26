@@ -30,6 +30,7 @@ class food(BaseModel):
     id : str
     name : str
     brand : str = ""
+    description : str = "" # free descriptors, e.g. "fruit", "féculent" — filterable
     kcal : float
     fat : float
     protein : float
@@ -41,6 +42,7 @@ class food_portion(BaseModel):
 
 class meal(BaseModel):
     id : str
+    name : str = ""
     foods : list[food_portion]
 
 class macros(BaseModel):
@@ -119,9 +121,10 @@ def load_meals():
 #Foods & meals CRUD
 ##################################
 
-def save_food(name:str,kcal:float,fat:float,protein:float,carbs:float, brand:str = "") -> food:
+def save_food(name:str,kcal:float,fat:float,protein:float,carbs:float, brand:str = "", description:str = "") -> food:
     id = get_id()
-    new_food = food(id=id,name=name,brand=brand,kcal=kcal,protein=protein,fat=fat,carbs=carbs)
+    new_food = food(id=id,name=name,brand=brand,description=description,
+                    kcal=kcal,protein=protein,fat=fat,carbs=carbs)
     content = load_foods()
     content[id] = new_food.model_dump()
     with open(FOOD_BASE,"w", encoding='utf-8') as f:
@@ -195,13 +198,15 @@ def get_food(food_id:str) -> food | None:
 def find_foods(query:str) -> list[food]:
     q = query.lower()
     return [food(**data) for data in load_foods().values()
-            if q in data["name"].lower() or q in data["brand"].lower()]
+            if q in data["name"].lower() or q in data["brand"].lower()
+            or q in data.get("description", "").lower()]
 
-def update_food(food_id:str, name:str, kcal:float, fat:float, protein:float, carbs:float, brand:str = "") -> food | None:
+def update_food(food_id:str, name:str, kcal:float, fat:float, protein:float, carbs:float, brand:str = "", description:str = "") -> food | None:
     content = load_foods()
     if food_id not in content:
         return None
-    updated = food(id=food_id, name=name, brand=brand, kcal=kcal, fat=fat, protein=protein, carbs=carbs)
+    updated = food(id=food_id, name=name, brand=brand, description=description,
+                   kcal=kcal, fat=fat, protein=protein, carbs=carbs)
     content[food_id] = updated.model_dump()
     with open(FOOD_BASE,"w", encoding='utf-8') as f:
         json.dump(content,f,ensure_ascii=True, indent=4)
@@ -216,9 +221,9 @@ def delete_food(food_id:str) -> bool:
         json.dump(content,f,ensure_ascii=True, indent=4)
     return True
 
-def save_meal(foods : list[food_portion]) -> meal:
+def save_meal(name:str, foods : list[food_portion]) -> meal:
     id = get_id()
-    new_meal = meal(id=id,foods=foods)
+    new_meal = meal(id=id, name=name, foods=foods)
     content = load_meals()
     content[id] = new_meal.model_dump()
     with open(MEAL_BASE,"w", encoding='utf-8') as f:
@@ -229,11 +234,11 @@ def get_meal(meal_id:str) -> meal | None:
     data = load_meals().get(meal_id)
     return meal(**data) if data else None
 
-def update_meal(meal_id:str, foods:list[food_portion]) -> meal | None:
+def update_meal(meal_id:str, name:str, foods:list[food_portion]) -> meal | None:
     content = load_meals()
     if meal_id not in content:
         return None
-    updated = meal(id=meal_id, foods=foods)
+    updated = meal(id=meal_id, name=name, foods=foods)
     content[meal_id] = updated.model_dump()
     with open(MEAL_BASE,"w", encoding='utf-8') as f:
         json.dump(content,f,ensure_ascii=True, indent=4)
@@ -300,11 +305,18 @@ def add_food(portion, date:str, hour:str = "12") -> day_entry: # date is day-mon
     save_day(date, entries)
     return entry
 
-def add_meal(meal_id:str, date:str, hour:str = "12") -> list[day_entry]:
+def add_meal(meal_id:str, date:str, hour:str = "12", meal_portion:float = 1) -> list[day_entry]:
+    """Log every food of a meal, scaled by the meal portion (1 = whole meal,
+    2 = double, 0.5 = half) on top of each food's own portion."""
     target = get_meal(meal_id)
     if target is None:
         return []
-    return [add_food(portion, date, hour) for portion in target.foods]
+    entries = []
+    for portion in target.foods:
+        grams = parse_portion(portion.portion_size) * 100 * meal_portion
+        scaled = food_portion(food=portion.food, portion_size=str(round(grams, 2)))
+        entries.append(add_food(scaled, date, hour))
+    return entries
 
 def quick_add_food(quick:quick_add, date:str, hour:str = "12", portion_size:str = "100") -> day_entry:
     """Log a quick-add food: macros are per 100g, scaled by portion_size / 100."""
@@ -335,8 +347,14 @@ def load_goals() -> macros:
 
 def save_goals(kcal:float, fat:float, protein:float, carbs:float) -> macros:
     goal = macros(kcal=kcal, fat=fat, protein=protein, carbs=carbs)
+    # preserve other keys of goals.json (e.g. the check-in roadmap)
+    content = {}
+    if os.path.exists(GOAL_BASE):
+        with open(GOAL_BASE, "r", encoding='utf-8') as f:
+            content = json.load(f)
+    content["food_goal"] = goal.model_dump()
     with open(GOAL_BASE,"w", encoding='utf-8') as f:
-        json.dump({"food_goal": goal.model_dump()}, f, ensure_ascii=True, indent=4)
+        json.dump(content, f, ensure_ascii=True, indent=4)
     return goal
 
 def get_day_summary(date:str) -> day_summary:

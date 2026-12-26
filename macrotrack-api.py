@@ -22,6 +22,7 @@ bs.init()
 class food_create(BaseModel):
     name : str
     brand : str = ""
+    description : str = ""
     kcal : float
     fat : float
     protein : float
@@ -32,6 +33,7 @@ class portion_create(BaseModel):
     portion_size : str # in grams, macros are scaled by portion_size / 100
 
 class meal_create(BaseModel):
+    name : str = ""
     foods : list[portion_create]
 
 class goals_update(BaseModel):
@@ -97,7 +99,8 @@ class barcode_create(BaseModel):
 
 @router.post("/foods", response_model=bs.food, status_code=201)
 def create_food(payload:food_create):
-    return bs.save_food(payload.name, payload.kcal, payload.fat, payload.protein, payload.carbs, payload.brand)
+    return bs.save_food(payload.name, payload.kcal, payload.fat, payload.protein, payload.carbs,
+                        payload.brand, payload.description)
 
 @router.post("/foods/barcode", response_model=bs.food, status_code=201)
 def create_food_from_barcode(payload:barcode_create):
@@ -139,7 +142,8 @@ def read_food(food_id:str):
 
 @router.put("/foods/{food_id}", response_model=bs.food)
 def edit_food(food_id:str, payload:food_create):
-    updated = bs.update_food(food_id, payload.name, payload.kcal, payload.fat, payload.protein, payload.carbs, payload.brand)
+    updated = bs.update_food(food_id, payload.name, payload.kcal, payload.fat, payload.protein, payload.carbs,
+                             payload.brand, payload.description)
     if updated is None:
         raise HTTPException(status_code=404, detail=f"food {food_id} not found")
     return updated
@@ -155,7 +159,7 @@ def list_meals():
 
 @router.post("/meals", response_model=bs.meal, status_code=201)
 def create_meal(payload:meal_create):
-    return bs.save_meal([_portion_or_404(p) for p in payload.foods])
+    return bs.save_meal(payload.name, [_portion_or_404(p) for p in payload.foods])
 
 @router.get("/meals/{meal_id}", response_model=bs.meal)
 def read_meal(meal_id:str):
@@ -166,7 +170,7 @@ def read_meal(meal_id:str):
 
 @router.put("/meals/{meal_id}", response_model=bs.meal)
 def edit_meal(meal_id:str, payload:meal_create):
-    updated = bs.update_meal(meal_id, [_portion_or_404(p) for p in payload.foods])
+    updated = bs.update_meal(meal_id, payload.name, [_portion_or_404(p) for p in payload.foods])
     if updated is None:
         raise HTTPException(status_code=404, detail=f"meal {meal_id} not found")
     return updated
@@ -199,10 +203,11 @@ def quick_add(payload:quick_add_create, date:str = Path(pattern=_DATE_PATTERN), 
     return bs.quick_add_food(quick, date, hour, portion_size=payload.portion_size)
 
 @router.post("/days/{date}/meals/{meal_id}", response_model=list[bs.day_entry], status_code=201)
-def add_meal_to_day(meal_id:str, date:str = Path(pattern=_DATE_PATTERN), hour:str = Query(default="12")):
+def add_meal_to_day(meal_id:str, date:str = Path(pattern=_DATE_PATTERN), hour:str = Query(default="12"),
+                    portion:float = Query(default=1, gt=0, description="meal portion multiplier: 1 = whole, 2 = double, 0.5 = half")):
     if bs.get_meal(meal_id) is None:
         raise HTTPException(status_code=404, detail=f"meal {meal_id} not found")
-    return bs.add_meal(meal_id, date, hour)
+    return bs.add_meal(meal_id, date, hour, portion)
 
 @router.delete("/days/{date}/entries/{entry_id}", status_code=204)
 def remove_day_entry(entry_id:str, date:str = Path(pattern=_DATE_PATTERN)):
