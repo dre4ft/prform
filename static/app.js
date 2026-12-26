@@ -278,6 +278,7 @@ function syncEntryFoodField() {
 
 function renderEntryMacros() {
   const box = $("#entry-macros");
+  if (!box) return;
   const food = state.foods.find((f) => f.id === state.entryFoodId);
   const portion = parseFloat($("#entry-portion").value);
   if (!food || !Number.isFinite(portion) || portion <= 0) {
@@ -314,6 +315,7 @@ function foodMatches(query) {
 
 function renderFoodSuggestions() {
   const list = $("#entry-food-listbox");
+  if (!list) return;
   const items = foodMatches($("#entry-food").value).slice(0, 10);
   entryFoodActive = -1;
   $("#entry-food").removeAttribute("aria-activedescendant");
@@ -333,7 +335,8 @@ function renderFoodSuggestions() {
 }
 
 function setEntryFoodActive(index) {
-  const opts = [...$("#entry-food-listbox").children];
+  const list = $("#entry-food-listbox");
+  const opts = list ? [...list.children] : [];
   if (index < 0 || opts.length === 0) {
     entryFoodActive = -1;
     $("#entry-food").removeAttribute("aria-activedescendant");
@@ -346,7 +349,9 @@ function setEntryFoodActive(index) {
 }
 
 function closeFoodSuggestions() {
-  $("#entry-food-listbox").hidden = true;
+  const list = $("#entry-food-listbox");
+  if (!list) return;
+  list.hidden = true;
   $("#entry-food").setAttribute("aria-expanded", "false");
   setEntryFoodActive(-1);
 }
@@ -374,7 +379,7 @@ $("#entry-food").addEventListener("blur", closeFoodSuggestions);
 
 $("#entry-food").addEventListener("keydown", (ev) => {
   const list = $("#entry-food-listbox");
-  if (list.hidden) return;
+  if (!list || list.hidden) return;
   if (ev.key === "ArrowDown") {
     ev.preventDefault();
     setEntryFoodActive(entryFoodActive < 0 ? 0 : entryFoodActive + 1);
@@ -1233,11 +1238,11 @@ function renderVolumeRing(summary) {
 
   const cardBtn = $("#ring-card");
   if (total === 0) {
-    cardBtn.hidden = true;
+    if (cardBtn) cardBtn.hidden = true;
     box.replaceChildren(h("p", { class: "empty" }, "No sets yet — the volume per muscle group will appear here."));
     return;
   }
-  cardBtn.hidden = false;
+  if (cardBtn) cardBtn.hidden = false;
 
   const R = 74, C = 2 * Math.PI * R;
   const circles = [];
@@ -1624,8 +1629,8 @@ function closeShareCard() {
   document.body.style.overflow = "";
 }
 
-$("#card-close").addEventListener("click", closeShareCard);
-$("#card-modal-backdrop").addEventListener("click", closeShareCard);
+$("#card-close")?.addEventListener("click", closeShareCard);
+$("#card-modal-backdrop")?.addEventListener("click", closeShareCard);
 document.addEventListener("keydown", (ev) => {
   if (ev.key === "Escape" && !$("#card-modal").hidden) closeShareCard();
 });
@@ -1743,7 +1748,7 @@ function openHourCard(hour, items) {
   openShareCard();
 }
 
-$("#ring-card").addEventListener("click", openWorkoutCard);
+$("#ring-card")?.addEventListener("click", openWorkoutCard);
 
 /* ---------- fit ---------- */
 
@@ -1846,7 +1851,7 @@ async function ensureFitAuth() {
   return false;
 }
 
-$("#fit-sync").addEventListener("click", async () => {
+$("#fit-sync")?.addEventListener("click", async () => {
   await run($("#fit-sync"), async () => {
     if (!(await ensureFitAuth())) {
       toast("Google sign-in was not completed — press Sync again to retry", "error");
@@ -1858,15 +1863,15 @@ $("#fit-sync").addEventListener("click", async () => {
   });
 });
 
-$("#fit-prev-day").addEventListener("click", () => {
+$("#fit-prev-day")?.addEventListener("click", () => {
   const d = parseDate(state.fitDate); d.setDate(d.getDate() - 1);
   setFitDate(fmtDate(d));
 });
-$("#fit-next-day").addEventListener("click", () => {
+$("#fit-next-day")?.addEventListener("click", () => {
   const d = parseDate(state.fitDate); d.setDate(d.getDate() + 1);
   setFitDate(fmtDate(d));
 });
-$("#fit-date-input").addEventListener("change", (ev) => {
+$("#fit-date-input")?.addEventListener("change", (ev) => {
   if (ev.target.value) setFitDate(fromInputDate(ev.target.value));
 });
 

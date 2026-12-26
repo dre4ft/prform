@@ -40,7 +40,9 @@ app.include_router(fittrack_router.router)
 @app.middleware("http")
 async def no_cache_static(request, call_next):
     response = await call_next(request)
-    if request.url.path.startswith("/static"):
+    # index.html must not be cached either: a stale HTML paired with a fresh
+    # app.js breaks the whole SPA (JS looks for elements that don't exist)
+    if request.url.path.startswith("/static") or request.url.path == "/":
         response.headers["Cache-Control"] = "no-cache"
     return response
 
