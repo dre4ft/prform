@@ -40,6 +40,10 @@
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
       <span>Fit</span>
     </button>
+    <button class="nav-item" data-view="dashboard">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+      <span>Dashboard</span>
+    </button>
     <button class="nav-item" data-view="coach">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>
       <span>Coach</span>
@@ -368,6 +372,7 @@
         <button data-subview="exercises">Exercises</button>
         <button data-subview="facilities">Facilities</button>
         <button data-subview="prs">PRs</button>
+        <button data-subview="lift-goals">Goals</button>
       </div>
 
       <!-- Workout -->
@@ -572,11 +577,22 @@
         <p id="facilities-empty" class="empty" hidden>No facilities yet.</p>
       </section>
 
+      <!-- Goals -->
+      <section id="subview-lift-goals" class="subview" hidden aria-labelledby="lift-goals-title">
+        <h2 id="lift-goals-title">Training goals</h2>
+        <p class="helper">Target sets per cycle for each muscle group — progress is measured on the last 7 days.</p>
+        <form id="lift-goals-form" class="card form-grid"></form>
+      </section>
+
       <!-- PRs -->
       <section id="subview-prs" class="subview" hidden aria-labelledby="prs-title">
         <h2 id="prs-title">Personal records</h2>
         <section class="card" aria-labelledby="pr-table-title">
           <h3 id="pr-table-title">PRs by exercise</h3>
+          <div class="field">
+            <label for="prs-search">Search</label>
+            <input id="prs-search" type="search" placeholder="Search by exercise, muscle, facility or brand">
+          </div>
           <div class="table-wrap">
             <table class="pr-table">
               <thead>
@@ -626,6 +642,35 @@
         <h3 id="fit-exercises-title">Exercises</h3>
         <ul id="fit-exercises-list" class="list"></ul>
         <p id="fit-exercises-empty" class="empty" hidden>No exercises recorded for this day.</p>
+      </section>
+    </section>
+
+    <!-- ============ DASHBOARD ============ -->
+    <section id="view-dashboard" class="view" hidden aria-labelledby="dashboard-title">
+      <h2 id="dashboard-title">Dashboard</h2>
+      <div id="dash-cards" class="summary-grid" aria-live="polite"></div>
+
+      <section class="card" aria-labelledby="dash-nutrition-title">
+        <h3 id="dash-nutrition-title">Nutrition — last 7 days</h3>
+        <div id="dash-nutrition-chart" class="dash-chart"></div>
+        <p id="dash-nutrition-stats" class="dash-stats"></p>
+      </section>
+
+      <section class="card" aria-labelledby="dash-training-title">
+        <h3 id="dash-training-title">Training — last 28 days</h3>
+        <div id="dash-training-chart" class="dash-chart"></div>
+        <div class="dash-training-row">
+          <div id="dash-training-ring" class="dash-ring"></div>
+          <div id="dash-training-legend" class="dash-legend"></div>
+        </div>
+        <p id="dash-training-stats" class="dash-stats"></p>
+      </section>
+
+      <section class="card" aria-labelledby="dash-health-title">
+        <h3 id="dash-health-title">Health &amp; activity — last 7 days</h3>
+        <div id="dash-steps-chart" class="dash-chart"></div>
+        <div id="dash-weight-chart" class="dash-chart"></div>
+        <p id="dash-health-stats" class="dash-stats"></p>
       </section>
     </section>
 

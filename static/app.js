@@ -21,7 +21,7 @@ function parsePortion(p) {
 function round1(n) { return Math.round(n * 10) / 10; }
 const fmtNum = (n) => (Number.isInteger(n) ? String(n) : String(round1(n)));
 
-const state = { date: todayStr(), liftDate: todayStr(), fitDate: todayStr(), foods: [], meals: [], exercises: [], facilities: [], entryFoodId: null, entryMealId: null, workoutSummary: null };
+const state = { date: todayStr(), liftDate: todayStr(), fitDate: todayStr(), foods: [], meals: [], exercises: [], facilities: [], prs: [], entryFoodId: null, entryMealId: null, workoutSummary: null };
 
 const ICONS = {
   trash: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
@@ -108,11 +108,12 @@ const featureSub = { macro: "today", lift: "workout" };
 const SUBVIEW_FEATURE = {
   today: "macro", foods: "macro", meals: "macro", goals: "macro",
   workout: "lift", exercises: "lift", facilities: "lift", prs: "lift",
+  "lift-goals": "lift",
 };
 const SUBVIEW_LOADERS = {
   today: loadToday, foods: loadFoods, meals: loadMeals, goals: loadGoals,
   workout: loadWorkout, exercises: loadExercises, facilities: loadFacilities,
-  prs: loadPRs,
+  prs: loadPRs, "lift-goals": loadLiftGoals,
 };
 
 function showView(name) {
@@ -121,11 +122,12 @@ function showView(name) {
     if (b.dataset.view === name) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
   }
-  $("#brand-feature").textContent = name === "macro" ? "MacroTrack" : name === "lift" ? "LiftTrack" : name === "fit" ? "FitTrack" : "Coach";
+  $("#brand-feature").textContent = name === "macro" ? "MacroTrack" : name === "lift" ? "LiftTrack" : name === "fit" ? "FitTrack" : name === "dashboard" ? "Dashboard" : "Coach";
   $("#main").focus({ preventScroll: true });
   if (name === "macro") showSubview(featureSub.macro);
   else if (name === "lift") showSubview(featureSub.lift);
   else if (name === "fit") loadFit();
+  else if (name === "dashboard") loadDashboard();
   else if (name === "coach") scrollChat();
 }
 
@@ -1731,16 +1733,83 @@ $("#facility-form").addEventListener("submit", (ev) => {
   });
 });
 
+/* ---------- lift: training goals ---------- */
+
+async function loadLiftGoals() {
+  try {
+    const days = lastNDays(7);
+    const [goals, workouts] = await Promise.all([
+      liftApi("/goals"),
+      liftApi("/workouts"),
+    ]);
+    const workoutSet = new Set(workouts);
+    const summaries = await Promise.all(
+      days.filter((d) => workoutSet.has(d))
+        .map((d) => liftApi(`/workouts/${d}/summary`).catch(() => null)));
+    const current = {};
+    for (const s of summaries) {
+      if (!s) continue;
+      for (const e of s.exercises) {
+        const t = e.target || "other";
+        current[t] = (current[t] || 0) + e.sets;
+      }
+    }
+    renderLiftGoals(goals, current);
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+function renderLiftGoals(goals, current) {
+  const form = $("#lift-goals-form");
+  form.replaceChildren(
+    ...Object.keys(goals).map((name) => {
+      const slug = name.replace(/ /g, "-");
+      const cap = name.charAt(0).toUpperCase() + name.slice(1);
+      return h("div", { class: "field" },
+        h("label", { for: `lift-goal-${slug}` }, cap),
+        h("input", {
+          id: `lift-goal-${slug}`, type: "number", inputmode: "numeric", min: "0",
+          value: String(goals[name] || 0), "aria-label": `${cap} target sets per cycle`,
+        }),
+        h("p", { class: "helper" }, current[name] ? `${current[name]} sets in 7d` : ""));
+    }),
+    h("div", { class: "span4" },
+      h("button", { type: "submit", class: "btn btn-primary", id: "lift-goals-submit" }, "Save goals"))
+  );
+}
+
+$("#lift-goals-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const goals = {};
+  for (const input of $("#lift-goals-form").querySelectorAll("input[type=number]")) {
+    goals[input.id.replace("lift-goal-", "").replace(/-/g, " ")] = parseInt(input.value || "0", 10);
+  }
+  run($("#lift-goals-submit"), async () => {
+    await liftApi("/goals", { method: "PUT", body: JSON.stringify({ goals }) });
+    toast("Training goals saved");
+    await loadLiftGoals();
+  });
+});
+
 /* ---------- lift: personal records ---------- */
 
 async function loadPRs() {
   try {
     const prs = await liftApi("/prs");
+    state.prs = prs;
     renderPRs(prs);
   } catch (e) {
     toast(e.message, "error");
   }
 }
+
+$("#prs-search").addEventListener("input", (ev) => {
+  const q = ev.target.value.trim().toLowerCase();
+  renderPRs((state.prs || []).filter((p) =>
+    !q || p.name.toLowerCase().includes(q) || (p.target || "").toLowerCase().includes(q)
+    || (p.facility || "").toLowerCase().includes(q) || (p.brand || "").toLowerCase().includes(q)));
+});
 
 function prCell(record, kind) {
   if (!record) return h("td", { class: "pr-cell" }, h("span", { class: "pr-num muted" }, "—"));
@@ -2034,6 +2103,228 @@ $("#fit-next-day")?.addEventListener("click", () => {
 $("#fit-date-input")?.addEventListener("change", (ev) => {
   if (ev.target.value) setFitDate(fromInputDate(ev.target.value));
 });
+
+/* ---------- dashboard (desktop only) ---------- */
+
+function lastNDays(n) {
+  const out = [];
+  const base = new Date();
+  for (let i = n - 1; i >= 0; i--) {
+    const d = new Date(base);
+    d.setDate(base.getDate() - i);
+    out.push(fmtDate(d));
+  }
+  return out;
+}
+
+const dashShort = (d) => d.slice(0, 5);
+
+function dashBars(values, opts = {}) {
+  const W = 720, H = opts.height || 170;
+  const top = 10, bottom = 26;
+  const numeric = values.map((v) => v.value).filter((v) => v != null);
+  const max = Math.max(opts.target || 0, ...numeric, 1) * 1.1;
+  const bw = W / values.length;
+  const children = [];
+  if (opts.target && opts.target > 0) {
+    const y = top + (H - top - bottom) * (1 - opts.target / max);
+    children.push(hsvg("line", { x1: 0, y1: y, x2: W, y2: y, stroke: "#38BDF8",
+      "stroke-width": 2, "stroke-dasharray": "6 5" }));
+    children.push(hsvg("text", { x: W - 4, y: y - 5, "text-anchor": "end",
+      fill: "#38BDF8", "font-size": 12, "font-weight": 700 },
+      `${opts.targetLabel || "target"} ${fmtNum(opts.target)}`));
+  }
+  values.forEach((v, i) => {
+    const x = i * bw + bw * 0.18;
+    const hgt = v.value == null ? 0 : Math.max(3, (v.value / max) * (H - top - bottom));
+    children.push(hsvg("rect", {
+      x, y: top + (H - top - bottom) - hgt, width: bw * 0.64, height: hgt, rx: 3,
+      fill: v.dim ? "#232D38" : "#A3FF5F",
+    }));
+    children.push(hsvg("text", { x: i * bw + bw / 2, y: H - 8, "text-anchor": "middle",
+      fill: "#8995A3", "font-size": 11 }, v.label));
+  });
+  return hsvg("svg", { viewBox: `0 0 ${W} ${H}`, "aria-hidden": "true" }, ...children);
+}
+
+function dashLine(points, opts = {}) {
+  if (points.length < 2) return h("p", { class: "empty" }, "Not enough weight data yet.");
+  const W = 720, H = opts.height || 150;
+  const padL = 44, padR = 16, top = 16, bottom = 26;
+  const vals = points.map((p) => p.value);
+  const min = Math.min(...vals), max = Math.max(...vals);
+  const span = max - min || 1;
+  const xs = points.map((_, i) => padL + (i / (points.length - 1)) * (W - padL - padR));
+  const ys = points.map((p) => top + (H - top - bottom) * (1 - (p.value - min) / span));
+  const d = xs.map((x, i) => `${i === 0 ? "M" : "L"}${x.toFixed(1)},${ys[i].toFixed(1)}`).join(" ");
+  const children = [
+    hsvg("path", { d, fill: "none", stroke: "#A3FF5F", "stroke-width": 3, "stroke-linejoin": "round" }),
+  ];
+  points.forEach((p, i) => {
+    children.push(hsvg("circle", { cx: xs[i], cy: ys[i], r: 4, fill: "#A3FF5F" }));
+    children.push(hsvg("text", { x: xs[i], y: ys[i] - 9, "text-anchor": "middle",
+      fill: "#F5F7FA", "font-size": 11, "font-weight": 700 }, fmtNum(p.value)));
+    children.push(hsvg("text", { x: xs[i], y: H - 8, "text-anchor": "middle",
+      fill: "#8995A3", "font-size": 11 }, p.label));
+  });
+  return hsvg("svg", { viewBox: `0 0 ${W} ${H}`, "aria-hidden": "true" }, ...children);
+}
+
+function dashDonut(entries, size = 190) {
+  const total = entries.reduce((a, e) => a + e.value, 0);
+  if (total <= 0) return h("p", { class: "empty" }, "No training volume yet.");
+  const stroke = 30;
+  const R = (size - stroke) / 2;
+  const C = 2 * Math.PI * R;
+  const c = size / 2;
+  const circles = [];
+  let offset = 0;
+  for (const e of entries) {
+    const frac = e.value / total;
+    circles.push(hsvg("circle", {
+      cx: c, cy: c, r: R, fill: "none", stroke: e.color,
+      "stroke-width": stroke,
+      "stroke-dasharray": `${frac * C} ${C}`,
+      "stroke-dashoffset": String(-offset * C),
+      transform: `rotate(-90 ${c} ${c})`,
+    }));
+    offset += frac;
+  }
+  return hsvg("svg", { viewBox: `0 0 ${size} ${size}`, width: size, height: size, "aria-hidden": "true" },
+    hsvg("circle", { cx: c, cy: c, r: R, fill: "none", stroke: "#232D38", "stroke-width": stroke }),
+    ...circles,
+    hsvg("text", { x: c, y: c - 6, "text-anchor": "middle", fill: "#F5F7FA",
+      "font-size": 30, "font-weight": 700 }, fmtNum(total)),
+    hsvg("text", { x: c, y: c + 20, "text-anchor": "middle", fill: "#8995A3",
+      "font-size": 13 }, "kg volume"));
+}
+
+function dashStats(items) {
+  const nodes = [];
+  items.forEach((it, i) => {
+    if (i > 0) nodes.push(" · ");
+    nodes.push(h("span", { class: "dash-label" }, `${it.label}: `));
+    nodes.push(h("span", {}, it.value == null ? "—" : fmtNum(it.value) + (it.unit || "")));
+  });
+  return nodes;
+}
+
+function renderDashboard({ nutritionDays, macroSet, macroSummaries, goals, fitDays, workoutSummaries, prs }) {
+  const todayIdx = nutritionDays.length - 1;
+  const todayMacro = macroSummaries[todayIdx];
+  const todayFit = fitDays[todayIdx];
+  const weights = fitDays.filter((f) => f && f.synced && f.weight_kg != null);
+  const latestWeight = weights[weights.length - 1];
+
+  const cards = [
+    { label: "Steps today", value: todayFit && todayFit.synced && todayFit.steps != null ? todayFit.steps : null,
+      fmt: (v) => v.toLocaleString("en-US"), hero: true, icon: ICONS.activity, sub: "from bracelet" },
+    { label: "Kcal today", value: todayMacro ? todayMacro.consumed.kcal : null, fmt: fmtNum,
+      tone: "tone-protein", sub: `goal ${fmtNum(goals.kcal)}` },
+    { label: "Weight", value: latestWeight ? latestWeight.weight_kg : null, fmt: fmtNum, unit: "kg",
+      tone: "tone-carbs", sub: `${weights.length} measurement(s) in 7d` },
+    { label: "Sessions 28d", value: workoutSummaries.length, fmt: fmtNum, tone: "tone-fat",
+      sub: `${fmtNum(round1(workoutSummaries.reduce((a, s) => a + (s ? s.volume : 0), 0)))} kg volume` },
+  ];
+  $("#dash-cards").replaceChildren(...cards.map((c) =>
+    h("div", { class: "macro-card " + (c.hero ? "hero" : c.tone || "") },
+      h("span", { class: "label", html: c.icon || "" }, c.label),
+      h("p", { class: "macro-num" },
+        c.value == null ? "—" : c.fmt(c.value),
+        c.unit ? h("small", {}, " " + c.unit) : null),
+      h("p", { class: "remain" }, c.sub)
+    )));
+
+  // nutrition
+  $("#dash-nutrition-chart").replaceChildren(dashBars(
+    nutritionDays.map((d, i) => ({
+      label: dashShort(d),
+      value: macroSet.has(d) && macroSummaries[i] ? macroSummaries[i].consumed.kcal : null,
+      dim: !macroSet.has(d),
+    })),
+    { target: goals.kcal, targetLabel: "goal" }));
+  const logged = macroSummaries.filter((s) => s && s.consumed.kcal > 0);
+  const avg = (key) => logged.length ? round1(logged.reduce((a, s) => a + s.consumed[key], 0) / logged.length) : null;
+  $("#dash-nutrition-stats").replaceChildren(...dashStats([
+    { label: "avg kcal", value: avg("kcal") },
+    { label: "avg P", value: avg("protein"), unit: "g" },
+    { label: "avg C", value: avg("carbs"), unit: "g" },
+    { label: "avg F", value: avg("fat"), unit: "g" },
+    { label: "days logged", value: logged.length, unit: "/7" },
+  ]));
+
+  // training
+  const byTarget = {};
+  let totalSets = 0, totalVol = 0;
+  for (const s of workoutSummaries) {
+    if (!s) continue;
+    totalSets += s.sets;
+    totalVol += s.volume;
+    for (const e of s.exercises) {
+      const t = e.target || "other";
+      byTarget[t] = round1((byTarget[t] || 0) + e.volume);
+    }
+  }
+  $("#dash-training-chart").replaceChildren(dashBars(
+    workoutSummaries.map((s) => ({ label: dashShort(s.date), value: s.volume }))));
+  const ringEntries = Object.entries(byTarget).sort((a, b) => b[1] - a[1])
+    .map(([t, v]) => ({ label: t, value: v, color: targetColor(t) }));
+  $("#dash-training-ring").replaceChildren(dashDonut(ringEntries));
+  $("#dash-training-legend").replaceChildren(...(ringEntries.length
+    ? ringEntries.map((e) => h("li", {},
+        h("span", { class: "dot", style: `background:${e.color}` }),
+        h("span", { class: "name" }, e.label),
+        h("span", { class: "vol" }, `${fmtNum(e.value)} kg · ${totalVol ? Math.round((e.value / totalVol) * 100) : 0}%`)))
+    : [h("p", { class: "empty" }, "No training volume yet.")]));
+  $("#dash-training-stats").replaceChildren(...dashStats([
+    { label: "sessions", value: workoutSummaries.length },
+    { label: "sets", value: totalSets },
+    { label: "volume", value: round1(totalVol), unit: "kg" },
+    { label: "PRs", value: prs.length },
+  ]));
+
+  // health
+  const stepBars = nutritionDays.map((d, i) => ({
+    label: dashShort(d),
+    value: fitDays[i] && fitDays[i].synced && fitDays[i].steps != null ? fitDays[i].steps : null,
+    dim: !(fitDays[i] && fitDays[i].synced),
+  }));
+  $("#dash-steps-chart").replaceChildren(dashBars(stepBars));
+  const weightPoints = weights.map((f) => ({ label: dashShort(f.date), value: f.weight_kg }));
+  $("#dash-weight-chart").replaceChildren(dashLine(weightPoints));
+  const stepsList = stepBars.filter((b) => b.value != null);
+  const sleepList = fitDays.filter((f) => f && f.synced && f.sleep_minutes_asleep != null);
+  $("#dash-health-stats").replaceChildren(...dashStats([
+    { label: "avg steps", value: stepsList.length ? round1(stepsList.reduce((a, b) => a + b.value, 0) / stepsList.length) : null },
+    { label: "sleep", value: sleepList.length ? round1(sleepList.reduce((a, f) => a + f.sleep_minutes_asleep, 0) / sleepList.length / 60) : null, unit: "h avg" },
+    { label: "weight change", value: weights.length > 1 ? round1(weights[weights.length - 1].weight_kg - weights[0].weight_kg) : null, unit: "kg" },
+  ]));
+}
+
+async function loadDashboard() {
+  $("#topbar-date").textContent = todayStr();
+  try {
+    const nutritionDays = lastNDays(7);
+    const trainingDays = lastNDays(28);
+    const [goals, trackedMacro, workouts, prs] = await Promise.all([
+      api("/goals"),
+      api("/days"),
+      liftApi("/workouts"),
+      liftApi("/prs"),
+    ]);
+    const macroSet = new Set(trackedMacro);
+    const workoutSet = new Set(workouts);
+    const [macroSummaries, fitDays, workoutSummaries] = await Promise.all([
+      Promise.all(nutritionDays.map((d) => api(`/days/${d}/summary`).catch(() => null))),
+      Promise.all(nutritionDays.map((d) => fitApi(`/${d}`).catch(() => null))),
+      Promise.all(trainingDays.filter((d) => workoutSet.has(d))
+        .map((d) => liftApi(`/workouts/${d}/summary`).catch(() => null))),
+    ]);
+    renderDashboard({ nutritionDays, macroSet, macroSummaries, goals, fitDays, workoutSummaries, prs });
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
 
 /* ---------- init ---------- */
 

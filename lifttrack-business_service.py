@@ -8,9 +8,14 @@ BASE_FOLDER = "lifttrack"
 WORKOUTS_FOLDER = os.path.join(BASE_FOLDER, "workouts")
 FACILITY_BASE = os.path.join(BASE_FOLDER, "facilities.json")
 EXERCISE_BASE = os.path.join(BASE_FOLDER, "exercises.json")
+GOALS_PATH = "goals.json" # shared with MacroTrack and the check-in roadmap
 
 WEIGHT_TYPES = ["plate", "stack","dumbbell"]
 BIASES = ["unknown", "lengthen", "shorten", "mid"]
+
+MUSCLE_GROUPS = ["chest", "lats", "traps", "front delt", "side delt", "rear delt",
+                 "biceps", "triceps", "forearms", "abs", "quads", "hamstrings",
+                 "glutes", "adductors", "calves", "full body"]
 
 ##################################
 #datastruct
@@ -291,6 +296,32 @@ def get_personal_records() -> list[exercise_pr]:
             pr_weight=records["pr_weight"],
         ))
     return sorted(result, key=lambda p: (p.name.lower(), p.facility.lower(), p.brand.lower()))
+
+
+##################################
+#Training goals (target sets per cycle per muscle group)
+##################################
+
+def load_lift_goals() -> dict:
+    """Cibles de sets par cycle par groupe musculaire, stockées dans goals.json
+    sous la clé "lift_goals" (0 = pas d'objectif)."""
+    if not os.path.exists(GOALS_PATH):
+        return {g: 0 for g in MUSCLE_GROUPS}
+    with open(GOALS_PATH, "r", encoding="utf-8") as f:
+        content = json.load(f)
+    stored = content.get("lift_goals", {})
+    return {g: int(stored.get(g, 0) or 0) for g in MUSCLE_GROUPS}
+
+def save_lift_goals(goals: dict) -> dict:
+    content = {}
+    if os.path.exists(GOALS_PATH):
+        with open(GOALS_PATH, "r", encoding="utf-8") as f:
+            content = json.load(f)
+    targets = {g: int(goals.get(g, 0) or 0) for g in MUSCLE_GROUPS}
+    content["lift_goals"] = targets
+    with open(GOALS_PATH, "w", encoding="utf-8") as f:
+        json.dump(content, f, ensure_ascii=True, indent=4)
+    return targets
 
 
 ##################################

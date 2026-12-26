@@ -36,6 +36,9 @@ class set_create(BaseModel):
 class workout_name_update(BaseModel):
     name : str = ""
 
+class lift_goals_update(BaseModel):
+    goals : dict # muscle group -> target sets per cycle
+
 
 ##################################
 #Helpers
@@ -131,6 +134,14 @@ def name_workout(payload:workout_name_update, date:str = Path(pattern=_DATE_PATT
     if not bs.set_workout_name(date, payload.name):
         raise HTTPException(status_code=404, detail=f"no workout logged for {date}")
     return bs.get_day_summary(date)
+
+@router.get("/goals", response_model=dict[str, int])
+def read_lift_goals():
+    return bs.load_lift_goals()
+
+@router.put("/goals", response_model=dict[str, int])
+def edit_lift_goals(payload:lift_goals_update):
+    return bs.save_lift_goals(payload.goals)
 
 @router.get("/prs", response_model=list[bs.exercise_pr])
 def personal_records():

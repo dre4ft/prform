@@ -908,6 +908,32 @@ button:focus-visible, a:focus-visible {
   #toast { bottom: 24px; }
 }
 
+/* ---------- Dashboard ---------- */
+
+.dash-chart { margin-top: 12px; }
+.dash-chart svg { display: block; width: 100%; height: auto; }
+.dash-stats {
+  margin: 10px 0 0;
+  color: var(--color-muted);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.dash-stats .dash-label { color: var(--color-text); }
+.dash-training-row { display: flex; gap: 24px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
+.dash-ring { flex: none; }
+.dash-legend { display: flex; flex-direction: column; gap: 8px; min-width: 200px; }
+.dash-legend li { display: flex; align-items: center; gap: 10px; }
+.dash-legend .dot { width: 14px; height: 14px; border-radius: 50%; flex: none; }
+.dash-legend .name { flex: 1; font-weight: 600; }
+.dash-legend .vol { color: var(--color-muted); font-variant-numeric: tabular-nums; }
+.dash-legend .empty { margin: 0; }
+
+/* le Dashboard est une vue desktop uniquement */
+@media (max-width: 1023px) {
+  .nav-item[data-view="dashboard"] { display: none; }
+  #view-dashboard { display: none; }
+}
+
 /* ---------- Reduced motion ---------- */
 
 @media (prefers-reduced-motion: reduce) {
