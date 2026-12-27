@@ -8,6 +8,13 @@ pas à la récupération des données d'analyse.
 import json
 
 import checkin as ci
+import coaching
+
+# définition du dernier formulaire généré par l'agent (transmise au frontend)
+_pending_form = None
+
+FORM_QUESTION_TYPES = ["multiple_choice", "text_input", "multi_select",
+                       "numeric", "rating", "yes_no", "date"]
 
 
 ##################################
@@ -32,11 +39,85 @@ def _fn(name: str, description: str, properties: dict, required: list[str] | Non
 _DATE_HELP = "Day in dd-mm-yyyy format (e.g. 26-12-2026)"
 
 TOOLS = [
+    _fn("create_checkin_form",
+        "Generate an interactive form displayed in the UI. The user fills it and "
+        "the structured answers are sent back to you. Use it to collect missing "
+        "information instead of asking questions in plain conversation. You may "
+        "call it several times, one short form at a time.",
+        {
+            "form_id": {"type": "string", "description": "Unique form id, e.g. initial_assessment_001"},
+            "title": {"type": "string", "description": "Title shown at the top of the form"},
+            "description": {"type": "string", "description": "Short intro text of the form"},
+            "questions": {
+                "type": "array",
+                "description": "Questions of the form",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "id": {"type": "string", "description": "Unique question id"},
+                        "question": {"type": "string", "description": "Question text"},
+                        "type": {"type": "string",
+                                 "description": "multiple_choice, text_input, multi_select, numeric, rating, yes_no or date"},
+                        "options": {"type": "array", "items": {"type": "string"},
+                                    "description": "Choices for multiple_choice / multi_select / rating (rating: ordered labels)"},
+                        "placeholder": {"type": "string", "description": "Placeholder for text_input"},
+                        "required": {"type": "boolean", "description": "Whether an answer is mandatory"},
+                    },
+                    "required": ["id", "question", "type"],
+                    "additionalProperties": False,
+                },
+            },
+        },
+        required=["form_id", "title", "questions"]),
+    _fn("activate_roadmap",
+        "Persist and activate the coaching roadmap AFTER the user has explicitly "
+        "validated it. Archives any previous active cycle (history is kept).",
+        {
+            "long_term_goal": {
+                "type": "object",
+                "properties": {
+                    "title": {"type": "string"},
+                    "description": {"type": "string"},
+                    "target_date": {"type": "string", "description": "dd-mm-yyyy or empty"},
+                },
+                "required": ["title"],
+            },
+            "strategy": {"type": "string", "description": "General strategy summary"},
+            "phase": {"type": "string", "description": "off-season, improvement, contest-prep or post-show"},
+            "macro_goals": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "title": {"type": "string"},
+                        "description": {"type": "string"},
+                        "due_date": {"type": "string"},
+                        "priority": {"type": "integer"},
+                    },
+                    "required": ["title"],
+                },
+            },
+            "micro_goals": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "parent_title": {"type": "string", "description": "Title of the parent macro goal"},
+                        "title": {"type": "string"},
+                        "description": {"type": "string"},
+                        "due_date": {"type": "string"},
+                        "priority": {"type": "integer"},
+                    },
+                    "required": ["title"],
+                },
+            },
+        },
+        required=["long_term_goal", "strategy", "macro_goals", "micro_goals"]),
     _fn("update_roadmap",
-        "Update the user's goal structure in goals.json: long_term_goals (the roadmap), "
-        "macro_goals (mid-term cycle goals) and micro_goals (weekly actionable goals). "
-        "Derive the structure from the user's primary goal. Only the provided lists are "
-        "replaced, the others are kept.",
+        "Light update of the ACTIVE coaching cycle: replace the long-term goal title, "
+        "the macro goals or the micro goals titles (existing statuses and ids are kept "
+        "when possible). Only the provided lists are replaced. Use activate_roadmap for "
+        "the initial validated roadmap instead.",
         {
             "long_term_goals": {"type": "array", "items": {"type": "string"},
                                "description": "Long-term goals (the roadmap, free text)"},
@@ -69,6 +150,64 @@ TOOLS = [
 #Tool execution
 ##################################
 
+def _validate_form(form: dict) -> str | None:
+    """Valide la définition déclarative : types autorisés uniquement."""
+    if not form.get("form_id") or not form.get("title"):
+        return "form_id and title are required"
+    questions = form.get("questions") or []
+    if not questions:
+        return "at least one question is required"
+    for q in questions:
+        if q.get("type") not in FORM_QUESTION_TYPES:
+            return f"invalid question type: {q.get('type')} (allowed: {', '.join(FORM_QUESTION_TYPES)})"
+        if not q.get("id") or not q.get("question"):
+            return "every question needs an id and a question"
+        if q.get("type") in ("multiple_choice", "multi_select", "rating") and not q.get("options"):
+            return f"question {q.get('id')} needs options"
+    return None
+
+def _handle_create_checkin_form(args):
+    global _pending_form
+    form = {
+        "form_id": str(args.get("form_id", "")),
+        "title": str(args.get("title", "")),
+        "description": str(args.get("description", "")),
+        "questions": [
+            {
+                "id": str(q.get("id", "")),
+                "question": str(q.get("question", "")),
+                "type": str(q.get("type", "")),
+                "options": [str(o) for o in (q.get("options") or [])],
+                "placeholder": str(q.get("placeholder", "")),
+                "required": bool(q.get("required", False)),
+            }
+            for q in (args.get("questions") or [])
+        ],
+    }
+    error = _validate_form(form)
+    if error:
+        return {"error": error}
+    _pending_form = form
+    return {"form_created": True, "form_id": form["form_id"]}
+
+def get_pending_form() -> dict | None:
+    """Récupère (et consomme) la dernière définition de formulaire générée."""
+    global _pending_form
+    form, _pending_form = _pending_form, None
+    return form
+
+def _handle_activate_roadmap(args):
+    cycle = coaching.start_cycle(
+        long_term_goal=args.get("long_term_goal") or {},
+        strategy=str(args.get("strategy", "")),
+        phase=str(args.get("phase", "off-season")),
+        macro_goals=args.get("macro_goals") or [],
+        micro_goals=args.get("micro_goals") or [],
+    )
+    return {"activated": True, "cycle_id": cycle["id"],
+            "macro_goals": len(cycle["macro_goals"]),
+            "micro_goals": len(cycle["micro_goals"])}
+
 def _handle_update_roadmap(args):
     return {"roadmap": ci.update_roadmap(
         long_term_goals=args.get("long_term_goals"),
@@ -88,6 +227,8 @@ def _handle_save_checkin(args):
     return {"saved": True, "date": entry["date"], "id": entry["id"]}
 
 _HANDLERS = {
+    "create_checkin_form": _handle_create_checkin_form,
+    "activate_roadmap": _handle_activate_roadmap,
     "update_roadmap": _handle_update_roadmap,
     "save_checkin": _handle_save_checkin,
 }

@@ -1114,31 +1114,205 @@ const chatFiles = [];
 let chatBusy = false;
 let checkinActive = false;
 
+async function activateCheckinUI(bannerText) {
+  checkinActive = true;
+  $("#checkin-start").hidden = true;
+  $("#checkin-init").hidden = true;
+  $("#checkin-end").hidden = false;
+  $("#checkin-banner").textContent = bannerText;
+  $("#checkin-banner").hidden = false;
+}
+
 $("#checkin-start")?.addEventListener("click", async () => {
   await run($("#checkin-start"), async () => {
     const res = await fetch("/checkin/start", { method: "POST" });
     const data = await res.json().catch(() => null);
     if (!res.ok) throw new Error((data && data.detail) || `Check-in failed (${res.status})`);
-    checkinActive = true;
-    $("#checkin-start").hidden = true;
-    $("#checkin-end").hidden = false;
     const p = data.context && data.context.checkin_context
       ? data.context.checkin_context.period : null;
-    $("#checkin-banner").textContent = p
+    await activateCheckinUI(p
       ? `Check-in in progress — period ${p.start_date} → ${p.end_date}`
-      : "Check-in in progress";
-    $("#checkin-banner").hidden = false;
+      : "Check-in in progress");
     appendChat("agent", data.answer || "(no answer)", { tools: data.tool_calls });
+    if (data.form) renderCheckinForm(data.form);
+  });
+});
+
+$("#checkin-init")?.addEventListener("click", async () => {
+  await run($("#checkin-init"), async () => {
+    const res = await fetch("/checkin/init", { method: "POST" });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) throw new Error((data && data.detail) || `Initialization failed (${res.status})`);
+    if (data.reset_required) {
+      if (!confirm(data.message + "\n\nProceed with the full reset? The current cycle is archived, nothing is deleted.")) return;
+      const fd = new FormData();
+      fd.append("confirm", "true");
+      const res2 = await fetch("/checkin/reset", { method: "POST", body: fd });
+      const data2 = await res2.json().catch(() => null);
+      if (!res2.ok) throw new Error((data2 && data2.detail) || `Reset failed (${res2.status})`);
+      await activateCheckinUI("Coaching initialization in progress");
+      appendChat("agent", data2.answer || "(no answer)", { tools: data2.tool_calls });
+      if (data2.form) renderCheckinForm(data2.form);
+      return;
+    }
+    await activateCheckinUI("Coaching initialization in progress");
+    appendChat("agent", data.answer || "(no answer)", { tools: data.tool_calls });
+    if (data.form) renderCheckinForm(data.form);
   });
 });
 
 $("#checkin-end")?.addEventListener("click", () => {
   checkinActive = false;
   $("#checkin-start").hidden = false;
+  $("#checkin-init").hidden = false;
   $("#checkin-end").hidden = true;
   $("#checkin-banner").hidden = true;
-  appendChat("agent", "Check-in ended. I'm still here for daily follow-up.");
+  appendChat("agent", "Session ended. I'm still here for daily follow-up.");
 });
+
+/* ---------- dynamic check-in forms (agent-generated, declarative only) ---------- */
+
+function renderCheckinForm(def) {
+  const progress = h("span", {
+    class: "ckf-progress",
+    title: "Required answers",
+  }, "0/0");
+  const box = h("div", { class: "checkin-form" },
+    h("div", { class: "ckf-head" },
+      h("h4", {}, def.title || "Form"),
+      progress),
+    def.description ? h("p", { class: "form-desc" }, def.description) : null,
+    h("ol", { class: "ckf-questions" },
+      ...(def.questions || []).map((q, i) => formQuestion(q, i))),
+    h("button", {
+      type: "button",
+      class: "btn btn-primary ckf-submit",
+      disabled: true,
+      onClick: () => submitCheckinForm(def),
+    }, "Send answers"));
+  box.addEventListener("input", () => updateFormProgress(box, def));
+  box.addEventListener("change", () => updateFormProgress(box, def));
+  $("#chat-messages").append(h("li", {}, h("div", { class: "chat-msg agent form-msg" }, box)));
+  updateFormProgress(box, def);
+  scrollChat();
+}
+
+function formQuestion(q, index) {
+  const name = "ckf-" + q.id;
+  const num = h("span", { class: "ckf-qnum", "aria-hidden": "true" }, String(index + 1));
+  const label = h("label", {}, q.question);
+  if (q.required) label.append(h("span", { class: "ckf-req" }, "required"));
+  const wrap = h("li", { class: "form-q" },
+    h("div", { class: "ckf-qhead" }, num, label));
+  if (q.type === "yes_no" || q.type === "multiple_choice" || q.type === "rating") {
+    const options = q.type === "yes_no" ? ["Yes", "No"] : (q.options || []);
+    wrap.append(h("div", { class: "ckf-opts" }, ...options.map((o) =>
+      h("label", { class: "form-opt" },
+        h("input", { type: "radio", name, value: o }),
+        h("span", { class: "ckf-pill" }, h("span", { class: "ckf-dot" }), " " + o)))));
+  } else if (q.type === "multi_select") {
+    wrap.append(h("div", { class: "ckf-opts" }, ...(q.options || []).map((o) =>
+      h("label", { class: "form-opt" },
+        h("input", { type: "checkbox", name, value: o }),
+        h("span", { class: "ckf-pill" }, h("span", { class: "ckf-dot" }), " " + o)))));
+  } else if (q.type === "text_input") {
+    wrap.append(h("input", { id: name, type: "text", placeholder: q.placeholder || "" }));
+  } else if (q.type === "numeric") {
+    wrap.append(h("input", { id: name, type: "number", inputmode: "numeric" }));
+  } else if (q.type === "date") {
+    wrap.append(h("input", { id: name, type: "date" }));
+  }
+  return wrap;
+}
+
+function collectQuestionValue(q) {
+  const name = "ckf-" + q.id;
+  if (q.type === "multi_select") {
+    return [...document.querySelectorAll(`input[name="${name}"]:checked`)]
+      .map((i) => i.value);
+  }
+  if (q.type === "yes_no" || q.type === "multiple_choice" || q.type === "rating") {
+    const checked = document.querySelector(`input[name="${name}"]:checked`);
+    return checked ? checked.value : null;
+  }
+  const el = document.getElementById(name);
+  return el ? (el.value || null) : null;
+}
+
+function isEmptyAnswer(v) {
+  return v === null || v === "" || (Array.isArray(v) && v.length === 0);
+}
+
+function updateFormProgress(box, def) {
+  const questions = def.questions || [];
+  const required = questions.filter((q) => q.required);
+  const answered = required.filter((q) => !isEmptyAnswer(collectQuestionValue(q))).length;
+  const progress = box.querySelector(".ckf-progress");
+  const submit = box.querySelector(".ckf-submit");
+  if (!progress || !submit) return;
+  progress.textContent = `${answered}/${required.length}`;
+  progress.classList.toggle("complete", answered === required.length);
+  progress.hidden = required.length === 0;
+  submit.disabled = answered < required.length;
+  box.querySelectorAll(".form-q").forEach((li, i) => {
+    const q = questions[i];
+    if (!q) return;
+    const empty = isEmptyAnswer(collectQuestionValue(q));
+    li.querySelector(".ckf-qnum").classList.toggle("done", !empty);
+  });
+}
+
+function markQuestionInvalid(q, invalid) {
+  const name = "ckf-" + q.id;
+  const input = document.getElementById(name)
+    || document.querySelector(`input[name="${name}"]`);
+  if (!input) return;
+  const li = input.closest(".form-q");
+  if (li) li.classList.toggle("invalid", invalid);
+  const err = li && li.querySelector(".ckf-error");
+  if (err) err.hidden = !invalid;
+}
+
+function collectFormAnswers(def) {
+  const answers = {};
+  let invalid = false;
+  for (const q of def.questions || []) {
+    const v = collectQuestionValue(q);
+    answers[q.id] = v;
+    if (q.required && isEmptyAnswer(v)) {
+      markQuestionInvalid(q, true);
+      invalid = true;
+    } else {
+      markQuestionInvalid(q, false);
+    }
+  }
+  return invalid ? null : answers;
+}
+
+async function submitCheckinForm(def) {
+  const answers = collectFormAnswers(def);
+  if (!answers) return;
+  const formBox = document.querySelector(".checkin-form");
+  const submit = formBox && formBox.querySelector(".ckf-submit");
+  if (submit) submit.disabled = true;
+  const res = await fetch("/checkin/form-answer", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ form_id: def.form_id, answers }),
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    if (submit) submit.disabled = false;
+    toast((data && data.detail) || `Failed (${res.status})`, "error");
+    return;
+  }
+  if (formBox) {
+    formBox.closest("li").replaceWith(
+      h("li", {}, h("div", { class: "chat-msg user" }, "Answers sent")));
+  }
+  appendChat("agent", data.answer || "(no answer)", { tools: data.tool_calls });
+  if (data.form) renderCheckinForm(data.form);
+}
 
 function scrollChat() {
   const list = $("#chat-messages");
@@ -1220,6 +1394,7 @@ $("#chat-form").addEventListener("submit", (ev) => {
     .then((data) => {
       thinking.remove();
       appendChat("agent", data.answer || "(no answer)", { tools: data.tool_calls });
+      if (data.form) renderCheckinForm(data.form);
     })
     .catch((e) => {
       thinking.remove();
@@ -2209,7 +2384,81 @@ function dashStats(items) {
   return nodes;
 }
 
-function renderDashboard({ nutritionDays, macroSet, macroSummaries, goals, fitDays, workoutSummaries, prs }) {
+function roadmapStatusBadge(status) {
+  if (status === "completed") return h("span", { class: "rm-status done" }, "done");
+  if (status === "blocked") return h("span", { class: "rm-status blocked" }, "blocked");
+  if (status === "cancelled") return h("span", { class: "rm-status cancelled" }, "cancelled");
+  if (status === "in_progress") return h("span", { class: "rm-status progress" }, "in progress");
+  return h("span", { class: "rm-status" }, "upcoming");
+}
+
+async function toggleRoadmapGoal(goal, checked) {
+  try {
+    await fetch(`/coaching/goals/${goal.id}/status`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: checked ? "completed" : "in_progress" }),
+    });
+    toast(checked ? `"${goal.title}" completed` : `"${goal.title}" reopened`);
+    await loadDashboard();
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+function toggleRoadmapMacro(btn) {
+  const list = btn.closest(".rm-macro").querySelector(".rm-micros");
+  const collapsed = !list.hidden;
+  list.hidden = collapsed;
+  btn.textContent = collapsed ? "▸" : "▾";
+  btn.setAttribute("aria-expanded", String(!collapsed));
+}
+
+function renderRoadmap(view) {
+  const box = $("#dash-roadmap");
+  if (!box) return;
+  if (!view || !view.active) {
+    box.replaceChildren(h("p", { class: "empty" },
+      "No coaching roadmap yet — initialize your coaching from the Coach tab."));
+    return;
+  }
+  const lt = view.long_term_goal || {};
+  box.replaceChildren(
+    h("div", { class: "rm-lt" },
+      h("strong", {}, lt.title || "Coaching roadmap"),
+      lt.description ? h("p", {}, lt.description) : null,
+      view.phase ? h("span", { class: "rm-phase" }, view.phase) : null,
+      lt.target_date ? h("span", { class: "rm-date" }, "target " + lt.target_date) : null),
+    h("ul", { class: "rm-macros" }, ...(view.macro_goals || []).map((m) => {
+      const micros = (view.micro_goals || []).filter((g) => g.parent_id === m.id);
+      const p = m.progress || { done: 0, total: 0, pct: 0 };
+      return h("li", { class: "rm-macro" },
+        h("div", { class: "rm-macro-head" },
+          h("button", {
+            type: "button", class: "rm-toggle", "aria-expanded": "true",
+            onClick: (ev) => toggleRoadmapMacro(ev.target),
+          }, "▾"),
+          h("strong", {}, m.title),
+          m.due_date ? h("span", { class: "rm-date" }, m.due_date) : null,
+          h("span", { class: "rm-progress" }, `${p.done}/${p.total}`)),
+        h("div", { class: "rm-bar" },
+          h("div", { class: "rm-bar-fill", style: `width:${p.pct}%` })),
+        h("ul", { class: "rm-micros" }, ...micros.map((g) => {
+          const done = g.status === "completed";
+          return h("li", { class: "rm-micro" + (done ? " done" : "") },
+            h("label", {},
+              h("input", {
+                type: "checkbox", checked: done,
+                onChange: (ev) => toggleRoadmapGoal(g, ev.target.checked),
+              }),
+              h("span", { class: "rm-title" }, g.title),
+              g.due_date ? h("span", { class: "rm-date" }, g.due_date) : null,
+              roadmapStatusBadge(g.status)));
+        })));
+    })));
+}
+
+function renderDashboard({ nutritionDays, macroSet, macroSummaries, goals, fitDays, workoutSummaries, prs, roadmap }) {
   const todayIdx = nutritionDays.length - 1;
   const todayMacro = macroSummaries[todayIdx];
   const todayFit = fitDays[todayIdx];
@@ -2306,11 +2555,12 @@ async function loadDashboard() {
   try {
     const nutritionDays = lastNDays(7);
     const trainingDays = lastNDays(28);
-    const [goals, trackedMacro, workouts, prs] = await Promise.all([
+    const [goals, trackedMacro, workouts, prs, roadmap] = await Promise.all([
       api("/goals"),
       api("/days"),
       liftApi("/workouts"),
       liftApi("/prs"),
+      fetch("/coaching/roadmap").then((r) => r.json()).catch(() => null),
     ]);
     const macroSet = new Set(trackedMacro);
     const workoutSet = new Set(workouts);
@@ -2320,7 +2570,8 @@ async function loadDashboard() {
       Promise.all(trainingDays.filter((d) => workoutSet.has(d))
         .map((d) => liftApi(`/workouts/${d}/summary`).catch(() => null))),
     ]);
-    renderDashboard({ nutritionDays, macroSet, macroSummaries, goals, fitDays, workoutSummaries, prs });
+    renderRoadmap(roadmap);
+    renderDashboard({ nutritionDays, macroSet, macroSummaries, goals, fitDays, workoutSummaries, prs, roadmap });
   } catch (e) {
     toast(e.message, "error");
   }

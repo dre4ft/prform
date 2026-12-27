@@ -18,6 +18,8 @@ import os
 from datetime import date, datetime, timedelta
 from uuid import uuid4
 
+import coaching
+
 BASE_FOLDER = "checkin"
 JOURNAL_PATH = os.path.join(BASE_FOLDER, "journal.json")
 GOALS_PATH = "goals.json" # roadmap + cibles macro quotidiennes (partagé avec MacroTrack)
@@ -62,38 +64,21 @@ def _round(v, n=1):
 #Roadmap
 ##################################
 
-def _load_goals_file() -> dict:
-    if not os.path.exists(GOALS_PATH):
-        return {}
-    with open(GOALS_PATH, "r", encoding="utf-8") as f:
-        return json.load(f)
-
-
 def load_roadmap() -> dict:
-    """Roadmap stockée dans goals.json sous la clé "roadmap"."""
-    roadmap = _load_goals_file().get("roadmap", {})
+    """Vue titres de la roadmap active (compatibilité check-in)."""
+    view = coaching.load_roadmap_view()
+    if not view["active"]:
+        return {"long_term_goals": [], "macro_goals": [], "micro_goals": []}
     return {
-        "long_term_goals": roadmap.get("long_term_goals", []),
-        "macro_goals": roadmap.get("macro_goals", []),
-        "micro_goals": roadmap.get("micro_goals", []),
+        "long_term_goals": [view["long_term_goal"]["title"]] if view["long_term_goal"] and view["long_term_goal"].get("title") else [],
+        "macro_goals": [m["title"] for m in view["macro_goals"]],
+        "micro_goals": [m["title"] for m in view["micro_goals"]],
     }
 
 
 def update_roadmap(long_term_goals=None, macro_goals=None, micro_goals=None) -> dict:
-    """Remplace uniquement les listes fournies, conserve les autres.
-    Écrit dans goals.json sans toucher aux autres clés (food_goal)."""
-    content = _load_goals_file()
-    roadmap = load_roadmap()
-    if long_term_goals is not None:
-        roadmap["long_term_goals"] = [str(g) for g in long_term_goals]
-    if macro_goals is not None:
-        roadmap["macro_goals"] = [str(g) for g in macro_goals]
-    if micro_goals is not None:
-        roadmap["micro_goals"] = [str(g) for g in micro_goals]
-    content["roadmap"] = roadmap
-    with open(GOALS_PATH, "w", encoding="utf-8") as f:
-        json.dump(content, f, ensure_ascii=True, indent=4)
-    return roadmap
+    """Bridge vers le modèle coaching (cycle actif)."""
+    return coaching.update_roadmap_titles(long_term_goals, macro_goals, micro_goals)
 
 
 ##################################
@@ -112,8 +97,7 @@ def get_last_checkin() -> dict | None:
 
 
 def goals_initialized(roadmap: dict | None = None) -> bool:
-    roadmap = roadmap or load_roadmap()
-    return any(roadmap.get(k) for k in ("long_term_goals", "macro_goals", "micro_goals"))
+    return coaching.goals_initialized()
 
 
 def save_checkin(entry: dict) -> dict:
@@ -167,6 +151,7 @@ def build_context(today: date | None = None) -> dict:
 
     targets = mt.load_goals()
     roadmap = load_roadmap()
+    roadmap_view = coaching.load_roadmap_view()
 
     # ----- nutrition -----
     daily_data = []
@@ -316,6 +301,22 @@ def build_context(today: date | None = None) -> dict:
                 "micro_goals": roadmap.get("micro_goals", []),
                 "goals_initialized": goals_initialized(roadmap),
                 "daily_macro_targets": nutrition["period_summary"]["targets"],
+                # vue structurée du cycle actif (statuts, dates, progression)
+                "active_cycle": {
+                    "phase": roadmap_view.get("phase"),
+                    "long_term_goal": roadmap_view.get("long_term_goal"),
+                    "strategy": roadmap_view.get("strategy"),
+                    "macro_goals": [
+                        {k: m.get(k) for k in ("id", "title", "description", "status",
+                                               "due_date", "priority", "progress")}
+                        for m in roadmap_view.get("macro_goals", [])
+                    ],
+                    "micro_goals": [
+                        {k: m.get(k) for k in ("id", "parent_id", "title", "description",
+                                               "status", "due_date", "completed_at")}
+                        for m in roadmap_view.get("micro_goals", [])
+                    ],
+                },
             },
             "nutrition": nutrition,
             "training": training,
@@ -372,6 +373,54 @@ def checkin_system_prompt(context: dict) -> str:
         "Be strategic, concise and honest about missing data. Answer in the language of "
         "the user's messages.\n\n"
         f"CHECK-IN CONTEXT (JSON):\n{json.dumps(context, ensure_ascii=False, indent=2)}"
+    )
+
+
+def onboarding_system_prompt(context: dict) -> str:
+    """Prompt du mode INITIALIZATION : onboarding stratégique bodybuilding."""
+    return (
+        "You are the PRFORM Long-Term Coach running the INITIALIZATION of a "
+        "bodybuilding coaching program. A snapshot of the user's existing data is "
+        "injected below — do NOT re-ask for information already available in it.\n"
+        "Your mission, in order:\n"
+        "1. Collect the missing information via the create_checkin_form tool "
+        "(structured forms, never plain conversational checklists):\n"
+        "   A. Long-term bodybuilding objective (physique or competition, horizon, "
+        "success criteria, target show and date if any).\n"
+        "   B. Competitive background (experience, federation, category: Men's "
+        "Physique, Classic Physique, Bodybuilding, Bikini, Wellness, Figure).\n"
+        "   C. Current physique (weight, height if known, estimated body "
+        "composition, strong and weak muscle groups, proportions and symmetry).\n"
+        "   D. Training (current split, weekly frequency, volume per muscle group, "
+        "main exercises, load/reps progression, intensity and recovery).\n"
+        "   E. Nutrition (current calories and macros, strategy, weight trend, "
+        "adherence and difficulties, recent adjustments).\n"
+        "   F. Lifestyle & recovery (steps, sleep, fatigue, stress, recovery, "
+        "schedule constraints).\n"
+        "   G. Coaching preferences (sessions per week, training and nutrition "
+        "preferences, past difficulties, adherence level, personal constraints).\n"
+        "   Adapt the questions to the user's bodybuilding phase (off-season, "
+        "improvement season, contest prep, post-show/recovery) and use several "
+        "short forms rather than one huge questionnaire when useful.\n"
+        "2. Once the information is collected, build the complete strategy:\n"
+        "   - One Long-Term Goal (final outcome).\n"
+        "   - Macro Goals (major strategic stages) broken down into Micro Goals "
+        "(concrete, actionable, with due dates and priorities).\n"
+        "   - Measurable targets (calories, macros, bodyweight, training volume, "
+        "steps) as levers for the bodybuilding objective — targets are distinct "
+        "from roadmap goals.\n"
+        "   Present the full proposal to the user: long-term goal, macro goals, "
+        "micro goals, deadlines, priorities, nutrition and training targets, and "
+        "the general strategy. Ask for validation or requested changes.\n"
+        "3. ONLY after explicit user validation, persist everything by calling "
+        "activate_roadmap with the long_term_goal, strategy, phase, macro_goals "
+        "and micro_goals (each micro goal carries the title of its parent macro "
+        "goal as parent_title). Then confirm to the user that coaching is active "
+        "and a first real check-in can now be started.\n"
+        "Do NOT call save_checkin during initialization. Do NOT activate anything "
+        "without explicit user validation. Be strategic, bodybuilding-first, and "
+        "answer in the language of the user's messages.\n\n"
+        f"USER DATA SNAPSHOT (JSON):\n{json.dumps(context, ensure_ascii=False, indent=2)}"
     )
 
 

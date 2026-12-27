@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import os
 import shutil
 import tempfile
@@ -7,6 +8,9 @@ from uuid import uuid4
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+import coaching
 
 # the feature routers file names contain dashes, so they must be loaded via importlib
 _ROUTER_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "macrotrack-api.py")
@@ -27,11 +31,9 @@ _fit_router_spec.loader.exec_module(fittrack_router)
 import agent as agent_mod
 import checkin as checkin_mod
 
-# the check-in tools file name contains a dash, so it must be loaded via importlib
-_CHECKIN_TOOLS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "checkin-tools.py")
-_checkin_tools_spec = importlib.util.spec_from_file_location("checkin_tools", _CHECKIN_TOOLS_PATH)
-checkin_tools = importlib.util.module_from_spec(_checkin_tools_spec)
-_checkin_tools_spec.loader.exec_module(checkin_tools)
+# l'agent exécute les tools de check-in via sa propre copie du module : il faut
+# réutiliser la MÊME instance pour lire l'état partagé (formulaire en attente)
+checkin_tools = agent_mod.ct
 
 _agent = agent_mod.Agent()
 
@@ -92,10 +94,50 @@ def agent_chat(message:str = Form(...), images:list[UploadFile] = File(default=[
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
 
+def _start_onboarding() -> dict:
+    """Mode INITIALIZATION : onboarding stratégique bodybuilding."""
+    try:
+        context = checkin_mod.start_checkin()
+        _checkin_agent.reset()
+        _checkin_agent.system_prompt = checkin_mod.onboarding_system_prompt(context)
+        result = _checkin_agent.run(
+            "Start the coaching initialization: introduce yourself briefly, then "
+            "create your first assessment form with the create_checkin_form tool.")
+        return {
+            "answer": result["answer"],
+            "form": checkin_tools.get_pending_form(),
+            "tool_calls": result["tool_calls"],
+            "context": context,
+        }
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+@app.post("/checkin/init", include_in_schema=False)
+def checkin_init():
+    """INITIALIZATION : démarre l'onboarding. Si une roadmap active existe,
+    demande une confirmation explicite de Full Reset (aucune destruction)."""
+    if coaching.has_active_roadmap():
+        return {
+            "reset_required": True,
+            "message": "A coaching roadmap is already active. Starting a new "
+                       "initialization requires a full reset — the current cycle "
+                       "is archived, history and tracking data are kept.",
+        }
+    return _start_onboarding()
+
+@app.post("/checkin/reset", include_in_schema=False)
+def checkin_reset(confirm:bool = Form(...)):
+    """RESET : archive le cycle actif (historique conservé) et relance
+    l'onboarding. Nécessite une confirmation explicite."""
+    if not confirm:
+        raise HTTPException(status_code=400, detail="reset requires explicit confirmation")
+    coaching.archive_active_cycle()
+    return _start_onboarding()
+
 @app.post("/checkin/start", include_in_schema=False)
 def checkin_start():
-    """Construit le snapshot N-1 -> aujourd'hui et démarre le Long-Term Coach
-    avec ce contexte préchargé."""
+    """CHECKIN : construit le snapshot N-1 -> aujourd'hui et démarre le
+    Long-Term Coach avec ce contexte préchargé."""
     try:
         context = checkin_mod.start_checkin()
         _checkin_agent.reset()
@@ -105,6 +147,7 @@ def checkin_start():
             "ask the user your first questions.")
         return {
             "answer": result["answer"],
+            "form": checkin_tools.get_pending_form(),
             "tool_calls": result["tool_calls"],
             "context": context,
         }
@@ -117,6 +160,26 @@ def checkin_chat(message:str = Form(...)):
         result = _checkin_agent.run(message)
         return {
             "answer": result["answer"],
+            "form": checkin_tools.get_pending_form(),
+            "tool_calls": result["tool_calls"],
+        }
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+class checkin_form_answer(BaseModel):
+    form_id : str
+    answers : dict
+
+@app.post("/checkin/form-answer", include_in_schema=False)
+def checkin_form_answer(payload:checkin_form_answer):
+    """Réponses structurées d'un formulaire, renvoyées à l'agent."""
+    try:
+        content = json.dumps({"form_id": payload.form_id,
+                              "answers": payload.answers}, ensure_ascii=False)
+        result = _checkin_agent.run(f"FORM ANSWERS:\n{content}")
+        return {
+            "answer": result["answer"],
+            "form": checkin_tools.get_pending_form(),
             "tool_calls": result["tool_calls"],
         }
     except Exception as e:
@@ -125,6 +188,19 @@ def checkin_chat(message:str = Form(...)):
 @app.get("/checkin/context", include_in_schema=False)
 def checkin_context():
     return checkin_mod.active_context() or {}
+
+@app.get("/coaching/roadmap", include_in_schema=False)
+def coaching_roadmap():
+    return coaching.load_roadmap_view()
+
+class goal_status_update(BaseModel):
+    status : str
+
+@app.put("/coaching/goals/{goal_id}/status", include_in_schema=False)
+def coaching_goal_status(goal_id:str, payload:goal_status_update):
+    if not coaching.set_goal_status(goal_id, payload.status):
+        raise HTTPException(status_code=404, detail=f"goal {goal_id} not found")
+    return coaching.load_roadmap_view()
 
 if __name__ == "__main__":
     import uvicorn
