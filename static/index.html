@@ -447,7 +447,13 @@
             </div>
             <div class="field grow">
               <label for="set-exercise">Exercise</label>
-              <select id="set-exercise" required></select>
+              <div class="combobox">
+                <input id="set-exercise" type="text" role="combobox" aria-expanded="false"
+                       aria-controls="set-exercise-listbox" aria-autocomplete="list"
+                       autocomplete="off" placeholder="Search an exercise…">
+                <ul id="set-exercise-listbox" class="combobox-list" role="listbox"
+                    aria-label="Exercises" hidden></ul>
+              </div>
               <p class="helper" id="exercise-empty-note" hidden>No exercises yet — create one in the Exercises tab.</p>
             </div>
             <div class="field field-sm">

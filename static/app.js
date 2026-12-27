@@ -1474,22 +1474,142 @@ function populateSetFacilityFilter() {
 }
 
 function populateSetExerciseSelect() {
-  const select = $("#set-exercise");
-  const prev = select.value;
-  const options = filteredExercises().sort((a, b) => a.name.localeCompare(b.name));
-  select.replaceChildren(...options.map((x) => h("option", { value: x.id }, x.name)));
-  if (prev && options.some((x) => x.id === prev)) select.value = prev;
-  const none = options.length === 0;
-  $("#set-submit").disabled = none;
-  $("#exercise-empty-note").hidden = !none;
-  $("#exercise-empty-note").textContent = state.exercises.length === 0
+  renderSetExerciseSuggestions();
+}
+
+/* ---------- set exercise combobox ---------- */
+
+let setExerciseId = null;
+let setExerciseActive = -1;
+let setExerciseSuggestionItems = [];
+
+function setExerciseMatches(query) {
+  const q = query.trim().toLowerCase();
+  return filteredExercises()
+    .filter((x) => !q || x.name.toLowerCase().includes(q) || (x.brand || "").toLowerCase().includes(q)
+      || (x.target || "").toLowerCase().includes(q))
+    .slice()
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((x) => ({
+      id: x.id,
+      name: x.name + (x.brand ? ` — ${x.brand}` : ""),
+      meta: x.target || "no target",
+    }));
+}
+
+function renderSetExerciseSuggestions() {
+  const input = $("#set-exercise");
+  const list = $("#set-exercise-listbox");
+  if (!input || !list) return;
+  setExerciseSuggestionItems = setExerciseMatches(input.value).slice(0, 20);
+  setExerciseActive = -1;
+  input.removeAttribute("aria-activedescendant");
+  const open = document.activeElement === input && setExerciseSuggestionItems.length > 0;
+  list.hidden = !open;
+  input.setAttribute("aria-expanded", String(open));
+  list.replaceChildren(...setExerciseSuggestionItems.map((it, i) => {
+    const selected = it.id === setExerciseId;
+    return h("li", {
+      class: "combobox-option",
+      role: "option",
+      id: "set-exercise-opt-" + i,
+      "aria-selected": String(selected),
+      onMousedown: (ev) => { ev.preventDefault(); selectSetExerciseItem(it); },
+    },
+      h("span", {}, it.name),
+      h("span", { class: "cb-meta" }, it.meta));
+  }));
+  const none = state.exercises.length === 0;
+  const noMatch = setExerciseSuggestionItems.length === 0;
+  $("#set-submit").disabled = !setExerciseId;
+  $("#exercise-empty-note").hidden = !(none || noMatch);
+  $("#exercise-empty-note").textContent = none
     ? "No exercises yet — create one in the Exercises tab."
     : "No exercises match the filters.";
 }
 
-$("#set-target-filter").addEventListener("change", populateSetExerciseSelect);
-$("#set-facility-filter").addEventListener("change", populateSetExerciseSelect);
-$("#set-brand-filter")?.addEventListener("change", populateSetExerciseSelect);
+function setSetExerciseActive(index) {
+  const list = $("#set-exercise-listbox");
+  const opts = list ? [...list.children] : [];
+  if (index < 0 || opts.length === 0) {
+    setExerciseActive = -1;
+    $("#set-exercise").removeAttribute("aria-activedescendant");
+    return;
+  }
+  setExerciseActive = ((index % opts.length) + opts.length) % opts.length;
+  opts.forEach((o, i) => o.classList.toggle("active", i === setExerciseActive));
+  $("#set-exercise").setAttribute("aria-activedescendant", opts[setExerciseActive].id);
+  opts[setExerciseActive].scrollIntoView({ block: "nearest" });
+}
+
+function closeSetExerciseSuggestions() {
+  const list = $("#set-exercise-listbox");
+  if (!list) return;
+  list.hidden = true;
+  $("#set-exercise").setAttribute("aria-expanded", "false");
+  setSetExerciseActive(-1);
+}
+
+function selectSetExerciseItem(it) {
+  setExerciseId = it.id;
+  $("#set-exercise").value = it.name;
+  closeSetExerciseSuggestions();
+  $("#set-submit").disabled = false;
+  $("#exercise-empty-note").hidden = true;
+}
+
+function clearSetExerciseSelection() {
+  setExerciseId = null;
+  $("#set-submit").disabled = true;
+}
+
+$("#set-exercise").addEventListener("input", () => {
+  clearSetExerciseSelection();
+  renderSetExerciseSuggestions();
+});
+
+$("#set-exercise").addEventListener("focus", () => {
+  if (setExerciseId) $("#set-exercise").select();
+  renderSetExerciseSuggestions();
+});
+
+$("#set-exercise").addEventListener("blur", closeSetExerciseSuggestions);
+
+$("#set-exercise").addEventListener("keydown", (ev) => {
+  const list = $("#set-exercise-listbox");
+  if (!list || list.hidden) return;
+  if (ev.key === "ArrowDown") {
+    ev.preventDefault();
+    setSetExerciseActive(setExerciseActive < 0 ? 0 : setExerciseActive + 1);
+  } else if (ev.key === "ArrowUp") {
+    ev.preventDefault();
+    setSetExerciseActive(setExerciseActive < 0 ? list.children.length - 1 : setExerciseActive - 1);
+  } else if (ev.key === "Enter") {
+    const it = setExerciseSuggestionItems[setExerciseActive];
+    if (it) {
+      ev.preventDefault();
+      selectSetExerciseItem(it);
+    }
+  } else if (ev.key === "Escape") {
+    closeSetExerciseSuggestions();
+  }
+});
+
+$("#set-target-filter").addEventListener("change", () => {
+  clearSetExerciseSelection();
+  $("#set-exercise").value = "";
+  renderSetExerciseSuggestions();
+});
+$("#set-facility-filter").addEventListener("change", () => {
+  clearSetExerciseSelection();
+  $("#set-exercise").value = "";
+  renderSetExerciseSuggestions();
+});
+$("#set-brand-filter")?.addEventListener("change", () => {
+  clearSetExerciseSelection();
+  $("#set-exercise").value = "";
+  renderSetExerciseSuggestions();
+});
 
 function renderWorkoutName(summary) {
   const row = $("#workout-name-row");
@@ -1670,8 +1790,9 @@ async function deleteSet(id) {
 
 $("#set-form").addEventListener("submit", (ev) => {
   ev.preventDefault();
+  if (!setExerciseId) { toast("Select an exercise", "error"); return; }
   const body = {
-    exercise_id: $("#set-exercise").value,
+    exercise_id: setExerciseId,
     weight: Number($("#set-weight").value),
     reps: Number($("#set-reps").value),
     rir: parseInt($("#set-rir").value || "0", 10),
