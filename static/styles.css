@@ -921,7 +921,8 @@ button:focus-visible, a:focus-visible {
 .dash-stats .dash-label { color: var(--color-text); }
 .dash-training-row { display: flex; gap: 24px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
 .dash-ring { flex: none; }
-.dash-legend { display: flex; flex-direction: column; gap: 8px; min-width: 200px; }
+.dash-legend { display: flex; flex-wrap: wrap; gap: 8px 28px; min-width: 200px; align-items: flex-start; }
+.dash-legend-col { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; min-width: 180px; }
 .dash-legend li { display: flex; align-items: center; gap: 10px; }
 .dash-legend .dot { width: 14px; height: 14px; border-radius: 50%; flex: none; }
 .dash-legend .name { flex: 1; font-weight: 600; }

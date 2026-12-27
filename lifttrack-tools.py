@@ -117,8 +117,26 @@ TOOLS = [
         {}),
     _fn("get_personal_records",
         "Get the personal records of every exercise: the best volume set (highest weight x reps) "
-        "and the heaviest weight lifted, each with its date.",
+        "and the heaviest weight lifted, each with its date and reps in reserve (RIR). "
+        "A set with the same weight and reps but a higher RIR replaces the record.",
         {}),
+    _fn("get_lift_goals",
+        "Get the training goals: the target number of sets per cycle for each muscle group "
+        "(0 = no goal for that muscle).",
+        {}),
+    _fn("update_lift_goals",
+        "Update the training goals: the target number of sets per cycle for each muscle group. "
+        "Only the muscle groups provided are changed, the others keep their current target. "
+        "Use 0 to remove a goal.",
+        {
+            "goals": {
+                "type": "object",
+                "description": "Muscle group -> target sets per cycle, e.g. {\"chest\": 12, \"quads\": 16}. "
+                               "Muscle groups: chest, lats, traps, front delt, side delt, rear delt, biceps, "
+                               "triceps, forearms, abs, quads, hamstrings, glutes, adductors, calves, full body",
+            },
+        },
+        required=["goals"]),
 ]
 
 
@@ -228,6 +246,14 @@ def _handle_list_tracked_workout_days(args):
 def _handle_get_personal_records(args):
     return {"prs": _dump(bs.get_personal_records())}
 
+def _handle_get_lift_goals(args):
+    return {"goals": bs.load_lift_goals()}
+
+def _handle_update_lift_goals(args):
+    current = bs.load_lift_goals()
+    current.update({str(g): int(v) for g, v in args["goals"].items()})
+    return {"goals": bs.save_lift_goals(current)}
+
 _HANDLERS = {
     "list_facilities": _handle_list_facilities,
     "create_facility": _handle_create_facility,
@@ -243,6 +269,8 @@ _HANDLERS = {
     "get_workout_summary": _handle_get_workout_summary,
     "list_tracked_workout_days": _handle_list_tracked_workout_days,
     "get_personal_records": _handle_get_personal_records,
+    "get_lift_goals": _handle_get_lift_goals,
+    "update_lift_goals": _handle_update_lift_goals,
 }
 
 def knows_tool(name: str) -> bool:

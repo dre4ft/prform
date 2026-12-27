@@ -2111,8 +2111,8 @@ function prCell(record, kind) {
   if (!record) return h("td", { class: "pr-cell" }, h("span", { class: "pr-num muted" }, "—"));
   const main = kind === "volume" ? `${record.volume} kg` : `${record.weight} kg`;
   const sub = kind === "volume"
-    ? `${record.weight} kg × ${record.reps} · ${record.date}`
-    : record.date;
+    ? `${record.weight} kg × ${record.reps} · RIR ${record.rir} · ${record.date}`
+    : `${record.reps} reps · RIR ${record.rir} · ${record.date}`;
   return h("td", { class: "pr-cell" },
     h("span", { class: "pr-num" }, main),
     h("span", { class: "pr-date" }, sub)
@@ -2640,11 +2640,16 @@ function renderDashboard({ nutritionDays, macroSet, macroSummaries, goals, fitDa
   const ringEntries = Object.entries(byTarget).sort((a, b) => b[1] - a[1])
     .map(([t, v]) => ({ label: t, value: v, color: targetColor(t) }));
   $("#dash-training-ring").replaceChildren(dashDonut(ringEntries));
-  $("#dash-training-legend").replaceChildren(...(ringEntries.length
-    ? ringEntries.map((e) => h("li", {},
+  const legendCols = [];
+  for (let i = 0; i < ringEntries.length; i += 5) {
+    legendCols.push(h("ul", { class: "dash-legend-col" },
+      ...ringEntries.slice(i, i + 5).map((e) => h("li", {},
         h("span", { class: "dot", style: `background:${e.color}` }),
         h("span", { class: "name" }, e.label),
-        h("span", { class: "vol" }, `${fmtNum(e.value)} kg · ${totalVol ? Math.round((e.value / totalVol) * 100) : 0}%`)))
+        h("span", { class: "vol" }, `${fmtNum(e.value)} kg · ${totalVol ? Math.round((e.value / totalVol) * 100) : 0}%`)))));
+  }
+  $("#dash-training-legend").replaceChildren(...(legendCols.length
+    ? legendCols
     : [h("p", { class: "empty" }, "No training volume yet.")]));
   $("#dash-training-stats").replaceChildren(...dashStats([
     { label: "sessions", value: workoutSummaries.length },

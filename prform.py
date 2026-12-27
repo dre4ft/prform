@@ -39,8 +39,11 @@ _agent = agent_mod.Agent()
 
 # Long-Term Coach : conversation dédiée au check-in, avec le snapshot injecté
 # dans son prompt à chaque démarrage (aucun tool de lecture nécessaire)
+# system_prompt="" : _default_prompt passe à False, le prompt assigné ensuite
+# (onboarding_system_prompt / checkin_system_prompt) est réellement utilisé par run()
 _checkin_agent = agent_mod.Agent(tools=agent_mod.mt.TOOLS + agent_mod.lt.TOOLS
-                                + agent_mod.ft.TOOLS + checkin_tools.TOOLS)
+                                + agent_mod.ft.TOOLS + checkin_tools.TOOLS,
+                                system_prompt="")
 
 ##################################
 #App

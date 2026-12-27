@@ -61,6 +61,7 @@ class pr_record(BaseModel):
     reps : int = 0
     volume : float = 0
     date : str = ""
+    rir : int = 0 # reps in reserve of the record set, 0 = failure
 
 class exercise_pr(BaseModel):
     exercise_id : str
@@ -268,7 +269,9 @@ def get_personal_records() -> list[exercise_pr]:
     """Scan every tracked day and return the PRs, one entry per
     exercise x facility x brand (a hack squat at gym A on brand X and the same
     exercise at home on brand Y are tracked separately).
-    pr_volume = the set with the highest weight x reps, pr_weight = the heaviest set."""
+    pr_volume = the set with the highest weight x reps, pr_weight = the heaviest set.
+    A set with the same weight and reps but more reps in reserve (higher RIR)
+    is a stronger performance and replaces the record."""
     prs = {}
     for day in list_tracked_days():
         for s in load_workout(day):
@@ -277,10 +280,15 @@ def get_personal_records() -> list[exercise_pr]:
             if key not in prs:
                 prs[key] = {"pr_volume": None, "pr_weight": None}
             vol = round(s.weight * s.reps, 1)
-            if prs[key]["pr_volume"] is None or vol > prs[key]["pr_volume"].volume:
-                prs[key]["pr_volume"] = pr_record(weight=s.weight, reps=s.reps, volume=vol, date=day)
-            if prs[key]["pr_weight"] is None or s.weight > prs[key]["pr_weight"].weight:
-                prs[key]["pr_weight"] = pr_record(weight=s.weight, reps=s.reps, volume=vol, date=day)
+            record = pr_record(weight=s.weight, reps=s.reps, volume=vol, date=day, rir=s.rir)
+            cur = prs[key]["pr_volume"]
+            if cur is None or vol > cur.volume or (s.weight == cur.weight and s.reps == cur.reps
+                                                   and s.rir > cur.rir):
+                prs[key]["pr_volume"] = record
+            cur = prs[key]["pr_weight"]
+            if cur is None or s.weight > cur.weight or (s.weight == cur.weight and s.reps == cur.reps
+                                                        and s.rir > cur.rir):
+                prs[key]["pr_weight"] = record
     facilities = load_facilities()
     result = []
     for (exercise_id, facility_id, brand), records in prs.items():

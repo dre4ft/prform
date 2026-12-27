@@ -4,6 +4,7 @@ from datetime import datetime
 from types import SimpleNamespace
 
 import ai_service as ai
+import coaching
 
 # the tools files have dashes in their names, so they must be loaded via importlib
 _MT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "macrotrack-tools.py")
@@ -39,6 +40,49 @@ def _execute_tool_call(tool_call) -> dict:
     return mt.execute_tool_call(tool_call)
 
 
+def _goals_snapshot() -> str:
+    """Compact summary of the user's current goals (coaching roadmap, daily macro
+    targets, lift volume goals), read fresh on every prompt build."""
+    view = coaching.load_roadmap_view()
+    if not view["active"]:
+        return ("None: no coaching roadmap is active yet (no long-term, macro or micro goals). "
+                "If the user wants coaching, suggest starting the check-in.")
+    lines = []
+    ltg = view.get("long_term_goal") or {}
+    target = f" (target {ltg['target_date']})" if ltg.get("target_date") else ""
+    lines.append(f"Long-term goal: {ltg.get('title', '')}{target}")
+    if ltg.get("description"):
+        lines.append(f"  detail: {ltg['description']}")
+    if view.get("strategy"):
+        lines.append(f"Strategy: {view['strategy']}")
+    macro_titles = {}
+    macros = view.get("macro_goals", [])
+    if macros:
+        lines.append("Macro goals:")
+        for m in macros:
+            macro_titles[m["id"]] = m.get("title", "")
+            prog = m.get("progress") or {}
+            pct = f" — {prog.get('pct', 0)}% done" if prog.get("total") else ""
+            due = f" (due {m['due_date']})" if m.get("due_date") else ""
+            lines.append(f"  - [{m.get('status', '')}] {m.get('title', '')}{due}{pct}")
+    micros = view.get("micro_goals", [])
+    if micros:
+        lines.append("Micro goals:")
+        for g in micros:
+            parent = macro_titles.get(g.get("parent_id"))
+            label = g.get("title", "") + (f" (under: {parent})" if parent else "")
+            due = f" (due {g['due_date']})" if g.get("due_date") else ""
+            lines.append(f"  - [{g.get('status', '')}] {label}{due}")
+    t = mt.bs.load_goals()
+    lines.append(f"Daily macro targets: {t.kcal:g} kcal, {t.protein:g} g protein, "
+                 f"{t.carbs:g} g carbs, {t.fat:g} g fat")
+    lift = {g: v for g, v in lt.bs.load_lift_goals().items() if v > 0}
+    if lift:
+        lines.append("Lift volume goals (target sets per cycle): "
+                     + ", ".join(f"{g}: {v}" for g, v in lift.items()))
+    return "\n".join(lines)
+
+
 def _default_system_prompt() -> str:
     today = datetime.now().strftime("%d-%m-%Y")
     return (
@@ -55,7 +99,12 @@ def _default_system_prompt() -> str:
         "exercise, log a set, then read the workout summary to report back.\n"
         "You can also analyze photos sent by the user (meals, food labels).\n"
         "All dates use the dd-mm-yyyy format. Answer concisely in the language of the user's message.\n"
-        "Never invent data: if a tool returns an error, report it to the user."
+        "Never invent data: if a tool returns an error, report it to the user.\n\n"
+        "The user's current goals are injected below — they are read fresh from the app's "
+        "data on every message, so do NOT re-read them with tools. Always take them into "
+        "account: frame your advice around them, point out what moves the user closer to "
+        "them, and gently steer the discussion back toward them when relevant.\n\n"
+        f"CURRENT GOALS:\n{_goals_snapshot()}"
     )
 
 
@@ -97,7 +146,7 @@ class Agent:
         self.provider = provider
         self.model = model or ai.default_model(provider)
         self.tools = tools or (mt.TOOLS + lt.TOOLS + ft.TOOLS)
-        self.system_prompt = system_prompt or _default_system_prompt()
+        self.system_prompt = system_prompt if system_prompt is not None else _default_system_prompt()
         self._default_prompt = system_prompt is None
         self.max_iterations = max_iterations
         self.conversation: list[dict] = []
