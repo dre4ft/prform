@@ -172,6 +172,7 @@ async function loadToday() {
     ]);
     state.foods = foods;
     state.meals = meals;
+    state.summary = summary;
     syncEntryFoodField();
     renderSummary(summary);
     renderEntries(entries);
@@ -291,6 +292,7 @@ function syncEntryFoodField() {
   $("#entry-submit").disabled = !sel;
   $("#entry-draft").disabled = !sel || sel.kind === "meal";
   $("#food-empty-note").hidden = !none;
+  $("#entry-match").hidden = !(sel && sel.kind === "food");
   renderEntryMacros();
 }
 
@@ -338,6 +340,24 @@ function renderEntryMacros() {
 }
 
 $("#entry-portion").addEventListener("input", renderEntryMacros);
+
+/* ---------- entry match buttons (fill portion to complete the day) ---------- */
+
+$("#entry-match").addEventListener("click", (ev) => {
+  const btn = ev.target.closest("[data-match]");
+  if (!btn) return;
+  const sel = entrySelection();
+  if (!sel || sel.kind !== "food") return;
+  const key = btn.dataset.match;
+  const goal = state.summary && state.summary.goal ? state.summary.goal[key] : 0;
+  const consumed = state.summary && state.summary.consumed ? state.summary.consumed[key] : 0;
+  const remaining = round1(goal - consumed);
+  const per100 = sel.food[key];
+  if (!per100) { toast(`This food has no ${key}`, "error"); return; }
+  if (remaining <= 0) { toast(`${key} goal already reached`, "error"); return; }
+  $("#entry-portion").value = round1(remaining / (per100 / 100));
+  renderEntryMacros();
+});
 
 /* ---------- entry combobox (foods + meals search) ---------- */
 
@@ -432,6 +452,7 @@ $("#entry-food").addEventListener("input", () => {
   state.entryMealId = null;
   $("#entry-submit").disabled = true;
   $("#entry-draft").disabled = true;
+  $("#entry-match").hidden = true;
   renderEntryMacros();
   renderEntrySuggestions();
 });
