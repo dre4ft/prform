@@ -409,7 +409,14 @@
         </section>
 
         <section class="card" aria-labelledby="set-title">
-          <h3 id="set-title">Log set</h3>
+          <div class="hour-head">
+            <h3 id="set-title">Log set</h3>
+            <label class="switch">
+              <input type="checkbox" id="live-coach-switch" role="switch" aria-label="Live coaching">
+              <span class="switch-track"><span class="switch-thumb"></span></span>
+              <span class="switch-text">Live coach</span>
+            </label>
+          </div>
           <form id="set-form" class="form-row">
             <div class="field field-sm">
               <label for="set-target-filter">Muscle</label>
@@ -473,6 +480,16 @@
               Add
             </button>
           </form>
+        </section>
+
+        <section class="card" id="live-coach-card" aria-labelledby="live-coach-title" hidden>
+          <h3 id="live-coach-title">Live coach</h3>
+          <p id="live-coach-hint" class="helper">Select an exercise in the Log set form — the coach will suggest your next set.</p>
+          <p id="live-coach-loading" class="helper" hidden>Thinking…</p>
+          <div id="live-coach-advice" hidden>
+            <p id="live-coach-reco" class="coach-reco"></p>
+            <p id="live-coach-explain" class="coach-explain"></p>
+          </div>
         </section>
 
         <section class="card" aria-labelledby="sets-title">

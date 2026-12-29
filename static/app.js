@@ -1435,6 +1435,7 @@ async function loadWorkout() {
     renderLiftSummary(summary);
     renderVolumeRing(summary);
     renderSets(sets);
+    if (setExerciseId) requestLiveCoaching();
   } catch (e) {
     toast(e.message, "error");
   }
@@ -1556,11 +1557,13 @@ function selectSetExerciseItem(it) {
   closeSetExerciseSuggestions();
   $("#set-submit").disabled = false;
   $("#exercise-empty-note").hidden = true;
+  requestLiveCoaching();
 }
 
 function clearSetExerciseSelection() {
   setExerciseId = null;
   $("#set-submit").disabled = true;
+  requestLiveCoaching();
 }
 
 $("#set-exercise").addEventListener("input", () => {
@@ -1609,6 +1612,60 @@ $("#set-brand-filter")?.addEventListener("change", () => {
   clearSetExerciseSelection();
   $("#set-exercise").value = "";
   renderSetExerciseSuggestions();
+});
+
+/* ---------- live coaching ---------- */
+
+let liveCoachingEnabled = false;
+let liveCoachingToken = 0;
+const LIVE_COACH_HINT = $("#live-coach-hint").textContent;
+
+async function requestLiveCoaching() {
+  if (!liveCoachingEnabled) return;
+  const token = ++liveCoachingToken;
+  const card = $("#live-coach-card");
+  const hint = $("#live-coach-hint");
+  const loading = $("#live-coach-loading");
+  const advice = $("#live-coach-advice");
+  card.hidden = false;
+  if (!setExerciseId) {
+    hint.textContent = LIVE_COACH_HINT;
+    hint.hidden = false;
+    loading.hidden = true;
+    advice.hidden = true;
+    return;
+  }
+  hint.hidden = true;
+  loading.hidden = false;
+  advice.hidden = true;
+  try {
+    const data = await liftApi("/live-coaching", {
+      method: "POST",
+      body: JSON.stringify({ exercise_id: setExerciseId, date: state.liftDate }),
+    });
+    if (token !== liveCoachingToken) return;
+    const stripMd = (s) => s.replace(/[*_`#]/g, "").trim();
+    const lines = String(data.advice || "").split("\n").map(stripMd).filter(Boolean);
+    $("#live-coach-reco").textContent = lines[0] || "";
+    $("#live-coach-explain").textContent = lines.slice(1).join("\n");
+    loading.hidden = true;
+    advice.hidden = false;
+  } catch (e) {
+    if (token !== liveCoachingToken) return;
+    loading.hidden = true;
+    hint.textContent = "Live coach unavailable: " + e.message;
+    hint.hidden = false;
+  }
+}
+
+$("#live-coach-switch").addEventListener("change", (ev) => {
+  liveCoachingEnabled = ev.target.checked;
+  if (!liveCoachingEnabled) {
+    liveCoachingToken++;
+    $("#live-coach-card").hidden = true;
+    return;
+  }
+  requestLiveCoaching();
 });
 
 function renderWorkoutName(summary) {
