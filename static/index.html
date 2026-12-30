@@ -676,35 +676,58 @@
 
     <!-- ============ DASHBOARD ============ -->
     <section id="view-dashboard" class="view" hidden aria-labelledby="dashboard-title">
-      <h2 id="dashboard-title">Dashboard</h2>
+      <div class="view-head">
+        <h2 id="dashboard-title">Dashboard</h2>
+        <div id="dash-range" class="range-picker" role="group" aria-label="Dashboard time range">
+          <button type="button" class="range-chip" data-range="7">7D</button>
+          <button type="button" class="range-chip" data-range="14">14D</button>
+          <button type="button" class="range-chip" data-range="28">28D</button>
+          <button type="button" class="range-chip" data-range="90">90D</button>
+        </div>
+      </div>
       <div id="dash-cards" class="summary-grid" aria-live="polite"></div>
 
-      <section class="card" aria-labelledby="dash-roadmap-title">
-        <h3 id="dash-roadmap-title">My Roadmap</h3>
-        <div id="dash-roadmap"></div>
-      </section>
+      <div class="dash-cols">
+        <section class="card" aria-labelledby="dash-nutrition-title">
+          <div class="card-head">
+            <h3 id="dash-nutrition-title">Nutrition</h3>
+            <span class="dash-period">Last 7 days</span>
+          </div>
+          <div id="dash-nutrition-chart" class="dash-chart" role="img"
+               aria-label="Daily calories for the last 7 days, with goal line"></div>
+          <div id="dash-nutrition-stats" class="dash-tiles"></div>
+        </section>
 
-      <section class="card" aria-labelledby="dash-nutrition-title">
-        <h3 id="dash-nutrition-title">Nutrition — last 7 days</h3>
-        <div id="dash-nutrition-chart" class="dash-chart"></div>
-        <p id="dash-nutrition-stats" class="dash-stats"></p>
-      </section>
+        <section class="card" aria-labelledby="dash-health-title">
+          <div class="card-head">
+            <h3 id="dash-health-title">Health &amp; activity</h3>
+            <span class="dash-period">Last 7 days</span>
+          </div>
+          <div id="dash-steps-chart" class="dash-chart" role="img"
+               aria-label="Daily steps for the last 7 days"></div>
+          <div id="dash-weight-chart" class="dash-chart" role="img"
+               aria-label="Body weight trend for the last 7 days"></div>
+          <div id="dash-health-stats" class="dash-tiles"></div>
+        </section>
+      </div>
 
       <section class="card" aria-labelledby="dash-training-title">
-        <h3 id="dash-training-title">Training — last 28 days</h3>
-        <div id="dash-training-chart" class="dash-chart"></div>
+        <div class="card-head">
+          <h3 id="dash-training-title">Training</h3>
+          <span class="dash-period">Last 28 days</span>
+        </div>
+        <div id="dash-training-chart" class="dash-chart" role="img"
+             aria-label="Training volume per session for the last 28 days"></div>
         <div class="dash-training-row">
           <div id="dash-training-ring" class="dash-ring"></div>
           <div id="dash-training-legend" class="dash-legend"></div>
         </div>
-        <p id="dash-training-stats" class="dash-stats"></p>
+        <div id="dash-training-stats" class="dash-tiles"></div>
       </section>
 
-      <section class="card" aria-labelledby="dash-health-title">
-        <h3 id="dash-health-title">Health &amp; activity — last 7 days</h3>
-        <div id="dash-steps-chart" class="dash-chart"></div>
-        <div id="dash-weight-chart" class="dash-chart"></div>
-        <p id="dash-health-stats" class="dash-stats"></p>
+      <section class="card" aria-labelledby="dash-roadmap-title">
+        <h3 id="dash-roadmap-title">My Roadmap</h3>
+        <div id="dash-roadmap"></div>
       </section>
     </section>
 

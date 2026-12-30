@@ -21,7 +21,7 @@ function parsePortion(p) {
 function round1(n) { return Math.round(n * 10) / 10; }
 const fmtNum = (n) => (Number.isInteger(n) ? String(n) : String(round1(n)));
 
-const state = { date: todayStr(), liftDate: todayStr(), fitDate: todayStr(), foods: [], meals: [], exercises: [], facilities: [], prs: [], entryFoodId: null, entryMealId: null, workoutSummary: null };
+const state = { date: todayStr(), liftDate: todayStr(), fitDate: todayStr(), foods: [], meals: [], exercises: [], facilities: [], prs: [], entryFoodId: null, entryMealId: null, workoutSummary: null, dashRange: 28 };
 
 const ICONS = {
   trash: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
@@ -2493,37 +2493,78 @@ function lastNDays(n) {
 
 const dashShort = (d) => d.slice(0, 5);
 
+function dashColors() {
+  const cs = getComputedStyle(document.documentElement);
+  const get = (name, fb) => cs.getPropertyValue(name).trim() || fb;
+  return {
+    primary: get("--color-primary", "#A3FF5F"),
+    muted: get("--color-muted", "#8995A3"),
+    text: get("--color-text", "#F5F7FA"),
+    dim: get("--color-surface-2", "#232D38"),
+    grid: get("--color-border", "#232D38"),
+    protein: get("--color-protein", "#38BDF8"),
+    onPrimary: get("--color-on-primary", "#0B0F14"),
+  };
+}
+
 function dashBars(values, opts = {}) {
-  const W = 720, H = opts.height || 170;
-  const top = 10, bottom = 26;
+  const C = dashColors();
+  const W = 720, H = opts.height || 180;
+  const top = 18, bottom = 30;
+  const plot = H - top - bottom;
   const numeric = values.map((v) => v.value).filter((v) => v != null);
+  if (numeric.length === 0 || Math.max(...numeric) === 0) {
+    return h("p", { class: "empty" }, opts.empty || "No data yet.");
+  }
   const max = Math.max(opts.target || 0, ...numeric, 1) * 1.1;
+  const dataMax = Math.max(...numeric, 1);
   const bw = W / values.length;
   const children = [];
+  // gridlines at 0 / 50 / 100% of the data range + max label
+  [0, 0.5, 1].forEach((f) => {
+    const y = top + plot * (1 - (dataMax * f) / max);
+    children.push(hsvg("line", { x1: 0, y1: y, x2: W, y2: y, stroke: C.grid,
+      "stroke-opacity": "0.55", "stroke-width": 1 }));
+  });
+  children.push(hsvg("text", { x: 4, y: top - 6, fill: C.muted, "font-size": 11 },
+    "max " + fmtNum(round1(dataMax))));
   if (opts.target && opts.target > 0) {
-    const y = top + (H - top - bottom) * (1 - opts.target / max);
-    children.push(hsvg("line", { x1: 0, y1: y, x2: W, y2: y, stroke: "#38BDF8",
+    const y = top + plot * (1 - opts.target / max);
+    children.push(hsvg("line", { x1: 0, y1: y, x2: W, y2: y, stroke: C.protein,
       "stroke-width": 2, "stroke-dasharray": "6 5" }));
     children.push(hsvg("text", { x: W - 4, y: y - 5, "text-anchor": "end",
-      fill: "#38BDF8", "font-size": 12, "font-weight": 700 },
+      fill: C.protein, "font-size": 12, "font-weight": 700 },
       `${opts.targetLabel || "target"} ${fmtNum(opts.target)}`));
   }
+  const showLabels = values.length <= 10;
+  const labelStep = Math.max(1, Math.ceil(values.length / 16));
   values.forEach((v, i) => {
     const x = i * bw + bw * 0.18;
-    const hgt = v.value == null ? 0 : Math.max(3, (v.value / max) * (H - top - bottom));
+    const w = bw * 0.64;
+    const hgt = v.value == null ? 0 : Math.max(3, (v.value / max) * plot);
+    const isLast = i === values.length - 1;
     children.push(hsvg("rect", {
-      x, y: top + (H - top - bottom) - hgt, width: bw * 0.64, height: hgt, rx: 3,
-      fill: v.dim ? "#232D38" : "#A3FF5F",
+      x, y: top + plot - hgt, width: w, height: hgt, rx: 3,
+      fill: v.dim ? C.dim : C.primary,
+      opacity: v.dim || isLast ? 1 : 0.45,
     }));
-    children.push(hsvg("text", { x: i * bw + bw / 2, y: H - 8, "text-anchor": "middle",
-      fill: "#8995A3", "font-size": 11 }, v.label));
+    if (showLabels && v.value != null) {
+      children.push(hsvg("text", { x: x + w / 2, y: top + plot - hgt - 5,
+        "text-anchor": "middle", fill: isLast ? C.primary : C.muted,
+        "font-size": 11, "font-weight": 700 }, fmtNum(v.value)));
+    }
+    if (i % labelStep === 0 || isLast) {
+      children.push(hsvg("text", { x: i * bw + bw / 2, y: H - 8, "text-anchor": "middle",
+        fill: C.muted, "font-size": 11 }, v.label));
+    }
   });
   return hsvg("svg", { viewBox: `0 0 ${W} ${H}`, "aria-hidden": "true" }, ...children);
 }
 
 function dashLine(points, opts = {}) {
   if (points.length < 2) return h("p", { class: "empty" }, "Not enough weight data yet.");
-  const W = 720, H = opts.height || 150;
+  const C = dashColors();
+  const W = 720, H = opts.height || 160;
   const padL = 44, padR = 16, top = 16, bottom = 26;
   const vals = points.map((p) => p.value);
   const min = Math.min(...vals), max = Math.max(...vals);
@@ -2531,56 +2572,87 @@ function dashLine(points, opts = {}) {
   const xs = points.map((_, i) => padL + (i / (points.length - 1)) * (W - padL - padR));
   const ys = points.map((p) => top + (H - top - bottom) * (1 - (p.value - min) / span));
   const d = xs.map((x, i) => `${i === 0 ? "M" : "L"}${x.toFixed(1)},${ys[i].toFixed(1)}`).join(" ");
+  const area = `${d} L${xs[xs.length - 1].toFixed(1)},${H - bottom} L${xs[0].toFixed(1)},${H - bottom} Z`;
   const children = [
-    hsvg("path", { d, fill: "none", stroke: "#A3FF5F", "stroke-width": 3, "stroke-linejoin": "round" }),
+    hsvg("path", { d: area, fill: C.primary, opacity: 0.12 }),
+    hsvg("path", { d, fill: "none", stroke: C.primary, "stroke-width": 3,
+      "stroke-linejoin": "round", "stroke-linecap": "round" }),
   ];
+  const labelStep = Math.max(1, Math.ceil(points.length / 12));
   points.forEach((p, i) => {
-    children.push(hsvg("circle", { cx: xs[i], cy: ys[i], r: 4, fill: "#A3FF5F" }));
+    const isLast = i === points.length - 1;
+    children.push(hsvg("circle", { cx: xs[i], cy: ys[i], r: isLast ? 5 : 3.5,
+      fill: C.primary, stroke: isLast ? C.text : "none", "stroke-width": 1.5 }));
     children.push(hsvg("text", { x: xs[i], y: ys[i] - 9, "text-anchor": "middle",
-      fill: "#F5F7FA", "font-size": 11, "font-weight": 700 }, fmtNum(p.value)));
-    children.push(hsvg("text", { x: xs[i], y: H - 8, "text-anchor": "middle",
-      fill: "#8995A3", "font-size": 11 }, p.label));
+      fill: C.text, "font-size": 11, "font-weight": 700 }, fmtNum(p.value)));
+    if (i % labelStep === 0 || isLast) {
+      children.push(hsvg("text", { x: xs[i], y: H - 8, "text-anchor": "middle",
+        fill: C.muted, "font-size": 11 }, p.label));
+    }
   });
   return hsvg("svg", { viewBox: `0 0 ${W} ${H}`, "aria-hidden": "true" }, ...children);
 }
 
 function dashDonut(entries, size = 190) {
+  const C = dashColors();
   const total = entries.reduce((a, e) => a + e.value, 0);
   if (total <= 0) return h("p", { class: "empty" }, "No training volume yet.");
   const stroke = 30;
   const R = (size - stroke) / 2;
-  const C = 2 * Math.PI * R;
+  const CIR = 2 * Math.PI * R;
   const c = size / 2;
   const circles = [];
   let offset = 0;
   for (const e of entries) {
     const frac = e.value / total;
+    const seg = Math.max(frac - 0.015, 0.004);
     circles.push(hsvg("circle", {
       cx: c, cy: c, r: R, fill: "none", stroke: e.color,
-      "stroke-width": stroke,
-      "stroke-dasharray": `${frac * C} ${C}`,
-      "stroke-dashoffset": String(-offset * C),
+      "stroke-width": stroke, "stroke-linecap": "round",
+      "stroke-dasharray": `${seg * CIR} ${CIR}`,
+      "stroke-dashoffset": String(-offset * CIR),
       transform: `rotate(-90 ${c} ${c})`,
     }));
     offset += frac;
   }
   return hsvg("svg", { viewBox: `0 0 ${size} ${size}`, width: size, height: size, "aria-hidden": "true" },
-    hsvg("circle", { cx: c, cy: c, r: R, fill: "none", stroke: "#232D38", "stroke-width": stroke }),
+    hsvg("circle", { cx: c, cy: c, r: R, fill: "none", stroke: C.dim, "stroke-width": stroke }),
     ...circles,
-    hsvg("text", { x: c, y: c - 6, "text-anchor": "middle", fill: "#F5F7FA",
+    hsvg("text", { x: c, y: c - 6, "text-anchor": "middle", fill: C.text,
       "font-size": 30, "font-weight": 700 }, fmtNum(total)),
-    hsvg("text", { x: c, y: c + 20, "text-anchor": "middle", fill: "#8995A3",
+    hsvg("text", { x: c, y: c + 20, "text-anchor": "middle", fill: C.muted,
       "font-size": 13 }, "kg volume"));
 }
 
-function dashStats(items) {
-  const nodes = [];
-  items.forEach((it, i) => {
-    if (i > 0) nodes.push(" · ");
-    nodes.push(h("span", { class: "dash-label" }, `${it.label}: `));
-    nodes.push(h("span", {}, it.value == null ? "—" : fmtNum(it.value) + (it.unit || "")));
-  });
-  return nodes;
+function dashSpark(values, color, height = 40) {
+  const numeric = values.filter((v) => v != null);
+  if (numeric.length < 2) return null;
+  const W = 140, H = 40, pad = 4;
+  const min = Math.min(...numeric), max = Math.max(...numeric);
+  const span = max - min || 1;
+  const n = values.length;
+  const xAt = (i) => pad + (i / (n - 1)) * (W - 2 * pad);
+  const yAt = (v) => pad + (H - 2 * pad) * (1 - (v - min) / span);
+  const pts = values.map((v, i) => (v == null ? null : [xAt(i), yAt(v)]));
+  const solid = pts.filter(Boolean);
+  const d = solid.map((p, i) => `${i === 0 ? "M" : "L"}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
+  const area = `${d} L${solid[solid.length - 1][0].toFixed(1)},${H} L${solid[0][0].toFixed(1)},${H} Z`;
+  const last = solid[solid.length - 1];
+  return hsvg("svg", {
+    viewBox: `0 0 ${W} ${H}`, width: "100%", height, "aria-hidden": "true",
+    preserveAspectRatio: "none",
+  },
+    hsvg("path", { d: area, fill: color, opacity: 0.15 }),
+    hsvg("path", { d, fill: "none", stroke: color, "stroke-width": 2,
+      "stroke-linejoin": "round", "stroke-linecap": "round" }),
+    hsvg("circle", { cx: last[0], cy: last[1], r: 3, fill: color }));
+}
+
+function dashTiles(items) {
+  return items.map((it) => h("div", { class: "dash-tile" },
+    h("span", { class: "dash-tile-label" }, it.label),
+    h("span", { class: "dash-tile-value" },
+      it.value == null ? "—" : fmtNum(it.value) + (it.unit ? (it.unit.startsWith("/") ? it.unit : " " + it.unit) : ""))));
 }
 
 function roadmapStatusBadge(status) {
@@ -2658,50 +2730,14 @@ function renderRoadmap(view) {
 }
 
 function renderDashboard({ nutritionDays, macroSet, macroSummaries, goals, fitDays, workoutSummaries, prs, roadmap }) {
+  const C = dashColors();
+  const R = nutritionDays.length;
   const todayIdx = nutritionDays.length - 1;
   const todayMacro = macroSummaries[todayIdx];
   const todayFit = fitDays[todayIdx];
   const weights = fitDays.filter((f) => f && f.synced && f.weight_kg != null);
   const latestWeight = weights[weights.length - 1];
 
-  const cards = [
-    { label: "Steps today", value: todayFit && todayFit.synced && todayFit.steps != null ? todayFit.steps : null,
-      fmt: (v) => v.toLocaleString("en-US"), hero: true, icon: ICONS.activity, sub: "from bracelet" },
-    { label: "Kcal today", value: todayMacro ? todayMacro.consumed.kcal : null, fmt: fmtNum,
-      tone: "tone-protein", sub: `goal ${fmtNum(goals.kcal)}` },
-    { label: "Weight", value: latestWeight ? latestWeight.weight_kg : null, fmt: fmtNum, unit: "kg",
-      tone: "tone-carbs", sub: `${weights.length} measurement(s) in 7d` },
-    { label: "Sessions 28d", value: workoutSummaries.length, fmt: fmtNum, tone: "tone-fat",
-      sub: `${fmtNum(round1(workoutSummaries.reduce((a, s) => a + (s ? s.volume : 0), 0)))} kg volume` },
-  ];
-  $("#dash-cards").replaceChildren(...cards.map((c) =>
-    h("div", { class: "macro-card " + (c.hero ? "hero" : c.tone || "") },
-      h("span", { class: "label", html: c.icon || "" }, c.label),
-      h("p", { class: "macro-num" },
-        c.value == null ? "—" : c.fmt(c.value),
-        c.unit ? h("small", {}, " " + c.unit) : null),
-      h("p", { class: "remain" }, c.sub)
-    )));
-
-  // nutrition
-  $("#dash-nutrition-chart").replaceChildren(dashBars(
-    nutritionDays.map((d, i) => ({
-      label: dashShort(d),
-      value: macroSet.has(d) && macroSummaries[i] ? macroSummaries[i].consumed.kcal : null,
-      dim: !macroSet.has(d),
-    })),
-    { target: goals.kcal, targetLabel: "goal" }));
-  const logged = macroSummaries.filter((s) => s && s.consumed.kcal > 0);
-  const avg = (key) => logged.length ? round1(logged.reduce((a, s) => a + s.consumed[key], 0) / logged.length) : null;
-  $("#dash-nutrition-stats").replaceChildren(...dashStats([
-    { label: "avg kcal", value: avg("kcal") },
-    { label: "avg P", value: avg("protein"), unit: "g" },
-    { label: "avg C", value: avg("carbs"), unit: "g" },
-    { label: "avg F", value: avg("fat"), unit: "g" },
-    { label: "days logged", value: logged.length, unit: "/7" },
-  ]));
-
-  // training
   const byTarget = {};
   let totalSets = 0, totalVol = 0;
   for (const s of workoutSummaries) {
@@ -2713,8 +2749,69 @@ function renderDashboard({ nutritionDays, macroSet, macroSummaries, goals, fitDa
       byTarget[t] = round1((byTarget[t] || 0) + e.volume);
     }
   }
+
+  // KPI cards
+  const stepVals = nutritionDays.map((_, i) =>
+    fitDays[i] && fitDays[i].synced && fitDays[i].steps != null ? fitDays[i].steps : null);
+  const stepsLogged = stepVals.filter((v) => v != null);
+  const avgSteps = stepsLogged.length ? Math.round(stepsLogged.reduce((a, b) => a + b, 0) / stepsLogged.length) : null;
+  const kcal = todayMacro ? todayMacro.consumed.kcal : 0;
+  const kcalPct = goals.kcal > 0 ? Math.min(100, Math.round((kcal / goals.kcal) * 100)) : 0;
+  const kcalOver = kcal > goals.kcal;
+  const weightDelta = weights.length > 1
+    ? round1(weights[weights.length - 1].weight_kg - weights[0].weight_kg) : null;
+  const cards = [
+    { label: "Steps today", value: todayFit && todayFit.synced && todayFit.steps != null ? todayFit.steps : null,
+      fmt: (v) => v.toLocaleString("en-US"), hero: true, icon: ICONS.activity,
+      sub: avgSteps != null ? `avg ${avgSteps.toLocaleString("en-US")} steps/day` : "from bracelet",
+      spark: dashSpark(stepVals, C.onPrimary) },
+    { label: "Kcal today", value: todayMacro ? kcal : null, fmt: fmtNum, tone: "tone-protein",
+      sub: kcalOver ? `over by ${fmtNum(round1(kcal - goals.kcal))} kcal` : `${kcalPct}% of ${fmtNum(goals.kcal)} kcal goal`,
+      bar: kcalPct, barOver: kcalOver },
+    { label: "Weight", value: latestWeight ? latestWeight.weight_kg : null, fmt: fmtNum, unit: "kg",
+      tone: "tone-carbs", sub: `${weights.length} weigh-in(s) in ${R}d`,
+      delta: weightDelta, spark: dashSpark(weights.map((f) => f.weight_kg), C.primary) },
+    { label: `Sessions ${R}d`, value: workoutSummaries.length, fmt: fmtNum, tone: "tone-fat",
+      sub: `${totalSets} sets · ${fmtNum(round1(totalVol))} kg volume` },
+  ];
+  $("#dash-cards").replaceChildren(...cards.map((c) =>
+    h("div", { class: "macro-card " + (c.hero ? "hero" : c.tone || "") },
+      h("span", { class: "label", html: c.icon || "" }, c.label),
+      h("p", { class: "macro-num" },
+        c.value == null ? "—" : c.fmt(c.value),
+        c.unit ? h("small", {}, " " + c.unit) : null),
+      c.bar != null ? h("div", { class: "bar" },
+        h("div", { class: "bar-fill" + (c.barOver ? " over" : ""), style: `width:${c.bar}%` })) : null,
+      c.spark ? h("div", { class: "kpi-spark" }, c.spark) : null,
+      h("p", { class: "remain" },
+        c.delta != null ? h("span", { class: "kpi-delta " + (c.delta > 0 ? "up" : c.delta < 0 ? "down" : "flat") },
+          (c.delta > 0 ? "▲ " : c.delta < 0 ? "▼ " : "") + fmtNum(Math.abs(c.delta)) + " kg") : null,
+        c.delta != null ? " · " : null,
+        c.sub)
+    )));
+
+  // nutrition
+  $("#dash-nutrition-chart").replaceChildren(dashBars(
+    nutritionDays.map((d, i) => ({
+      label: dashShort(d),
+      value: macroSet.has(d) && macroSummaries[i] ? macroSummaries[i].consumed.kcal : null,
+      dim: !macroSet.has(d),
+    })),
+    { target: goals.kcal, targetLabel: "goal", empty: `No nutrition logged in the last ${R} days.` }));
+  const logged = macroSummaries.filter((s) => s && s.consumed.kcal > 0);
+  const avg = (key) => logged.length ? round1(logged.reduce((a, s) => a + s.consumed[key], 0) / logged.length) : null;
+  $("#dash-nutrition-stats").replaceChildren(...dashTiles([
+    { label: "Avg kcal", value: avg("kcal") },
+    { label: "Avg protein", value: avg("protein"), unit: "g" },
+    { label: "Avg carbs", value: avg("carbs"), unit: "g" },
+    { label: "Avg fat", value: avg("fat"), unit: "g" },
+    { label: "Days logged", value: logged.length, unit: `/${R}` },
+  ]));
+
+  // training
   $("#dash-training-chart").replaceChildren(dashBars(
-    workoutSummaries.map((s) => ({ label: dashShort(s.date), value: s.volume }))));
+    workoutSummaries.map((s) => ({ label: dashShort(s.date), value: s.volume })),
+    { empty: `No training logged in the last ${R} days.` }));
   const ringEntries = Object.entries(byTarget).sort((a, b) => b[1] - a[1])
     .map(([t, v]) => ({ label: t, value: v, color: targetColor(t) }));
   $("#dash-training-ring").replaceChildren(dashDonut(ringEntries));
@@ -2729,36 +2826,58 @@ function renderDashboard({ nutritionDays, macroSet, macroSummaries, goals, fitDa
   $("#dash-training-legend").replaceChildren(...(legendCols.length
     ? legendCols
     : [h("p", { class: "empty" }, "No training volume yet.")]));
-  $("#dash-training-stats").replaceChildren(...dashStats([
-    { label: "sessions", value: workoutSummaries.length },
-    { label: "sets", value: totalSets },
-    { label: "volume", value: round1(totalVol), unit: "kg" },
+  $("#dash-training-stats").replaceChildren(...dashTiles([
+    { label: "Sessions", value: workoutSummaries.length },
+    { label: "Sets", value: totalSets },
+    { label: "Volume", value: round1(totalVol), unit: "kg" },
     { label: "PRs", value: prs.length },
   ]));
 
   // health
   const stepBars = nutritionDays.map((d, i) => ({
     label: dashShort(d),
-    value: fitDays[i] && fitDays[i].synced && fitDays[i].steps != null ? fitDays[i].steps : null,
+    value: stepVals[i],
     dim: !(fitDays[i] && fitDays[i].synced),
   }));
-  $("#dash-steps-chart").replaceChildren(dashBars(stepBars));
+  $("#dash-steps-chart").replaceChildren(dashBars(stepBars,
+    { empty: `No activity synced in the last ${R} days — sync FitTrack.` }));
   const weightPoints = weights.map((f) => ({ label: dashShort(f.date), value: f.weight_kg }));
   $("#dash-weight-chart").replaceChildren(dashLine(weightPoints));
-  const stepsList = stepBars.filter((b) => b.value != null);
   const sleepList = fitDays.filter((f) => f && f.synced && f.sleep_minutes_asleep != null);
-  $("#dash-health-stats").replaceChildren(...dashStats([
-    { label: "avg steps", value: stepsList.length ? round1(stepsList.reduce((a, b) => a + b.value, 0) / stepsList.length) : null },
-    { label: "sleep", value: sleepList.length ? round1(sleepList.reduce((a, f) => a + f.sleep_minutes_asleep, 0) / sleepList.length / 60) : null, unit: "h avg" },
-    { label: "weight change", value: weights.length > 1 ? round1(weights[weights.length - 1].weight_kg - weights[0].weight_kg) : null, unit: "kg" },
+  $("#dash-health-stats").replaceChildren(...dashTiles([
+    { label: "Avg steps", value: stepsLogged.length ? round1(stepsLogged.reduce((a, b) => a + b, 0) / stepsLogged.length) : null },
+    { label: "Sleep", value: sleepList.length ? round1(sleepList.reduce((a, f) => a + f.sleep_minutes_asleep, 0) / sleepList.length / 60) : null, unit: "h" },
+    { label: "Weight change", value: weightDelta, unit: "kg" },
   ]));
 }
 
+function syncDashRangeUI() {
+  for (const b of document.querySelectorAll("#dash-range .range-chip")) {
+    if (Number(b.dataset.range) === state.dashRange) b.setAttribute("aria-pressed", "true");
+    else b.removeAttribute("aria-pressed");
+  }
+  for (const chip of document.querySelectorAll(".dash-period")) {
+    chip.textContent = `Last ${state.dashRange} days`;
+  }
+}
+
+function setDashRange(days) {
+  state.dashRange = days;
+  syncDashRangeUI();
+  loadDashboard();
+}
+
+$("#dash-range").addEventListener("click", (ev) => {
+  const btn = ev.target.closest(".range-chip");
+  if (!btn || Number(btn.dataset.range) === state.dashRange) return;
+  setDashRange(Number(btn.dataset.range));
+});
+
 async function loadDashboard() {
   $("#topbar-date").textContent = todayStr();
+  syncDashRangeUI();
   try {
-    const nutritionDays = lastNDays(7);
-    const trainingDays = lastNDays(28);
+    const days = lastNDays(state.dashRange);
     const [goals, trackedMacro, workouts, prs, roadmap] = await Promise.all([
       api("/goals"),
       api("/days"),
@@ -2769,13 +2888,13 @@ async function loadDashboard() {
     const macroSet = new Set(trackedMacro);
     const workoutSet = new Set(workouts);
     const [macroSummaries, fitDays, workoutSummaries] = await Promise.all([
-      Promise.all(nutritionDays.map((d) => api(`/days/${d}/summary`).catch(() => null))),
-      Promise.all(nutritionDays.map((d) => fitApi(`/${d}`).catch(() => null))),
-      Promise.all(trainingDays.filter((d) => workoutSet.has(d))
+      Promise.all(days.map((d) => api(`/days/${d}/summary`).catch(() => null))),
+      Promise.all(days.map((d) => fitApi(`/${d}`).catch(() => null))),
+      Promise.all(days.filter((d) => workoutSet.has(d))
         .map((d) => liftApi(`/workouts/${d}/summary`).catch(() => null))),
     ]);
     renderRoadmap(roadmap);
-    renderDashboard({ nutritionDays, macroSet, macroSummaries, goals, fitDays, workoutSummaries, prs, roadmap });
+    renderDashboard({ nutritionDays: days, macroSet, macroSummaries, goals, fitDays, workoutSummaries, prs, roadmap });
   } catch (e) {
     toast(e.message, "error");
   }
